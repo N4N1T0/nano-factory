@@ -16,19 +16,26 @@ export function dryRun(config, number, { cwd, out = console.log } = {}) {
   out(`Dry-run del issue #${issue.number}: ${issue.title}`);
   out(`  ${issue.url ?? ''}`.trimEnd());
   out('');
-  out(`Repo: ${config.repo}  Base: ${config.base}  Rama: ${branchFor(issue.number)}  Harness: ${config.harness}`);
+  out(
+    `Repo: ${config.repo}  Base: ${config.base}  Rama: ${branchFor(issue.number)}  Harness: ${config.harness}`,
+  );
   out(`Setup: ${pipeline.setup.length ? pipeline.setup.join(' && ') : '(ninguno)'}`);
   out('');
-  out(`Pipeline (max_iterations: ${pipeline.max_iterations}, timeout por defecto: ${pipeline.step_timeout_minutes} min):`);
+  out(
+    `Pipeline (max_iterations: ${pipeline.max_iterations}, timeout por defecto: ${pipeline.step_timeout_minutes} min):`,
+  );
 
   const width = Math.max(...pipeline.steps.map((s) => s.name.length));
   pipeline.steps.forEach((s, i) => {
     const what = s.type === 'agent' ? `agent ${s.agent}` : `command: ${s.command.join(' && ')}`;
     const extras = [];
     if (s.on_fail) extras.push(`on_fail → ${s.on_fail}`);
-    if (s.timeout_minutes !== pipeline.step_timeout_minutes) extras.push(`timeout ${s.timeout_minutes} min`);
+    if (s.timeout_minutes !== pipeline.step_timeout_minutes)
+      extras.push(`timeout ${s.timeout_minutes} min`);
     if (s.pr) extras.push('abre la PR');
-    out(`  ${i + 1}. ${s.name.padEnd(width)}  ${what}${extras.length ? `  [${extras.join(', ')}]` : ''}`);
+    out(
+      `  ${i + 1}. ${s.name.padEnd(width)}  ${what}${extras.length ? `  [${extras.join(', ')}]` : ''}`,
+    );
   });
 
   out('');

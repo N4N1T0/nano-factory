@@ -1,6 +1,6 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sandbox, BASE_CONFIG } from './helpers/sandbox.mjs';
+import { test } from 'node:test';
+import { BASE_CONFIG, sandbox } from './helpers/sandbox.mjs';
 
 const ISSUE = { 7: { title: 'Añadir botón de exportar', body: 'Exportar a CSV.' } };
 const TEMPLATE = '## Qué cambia\n\n<resumen>\n\n## Por qué\n\nCloses #<N>\n';
@@ -35,7 +35,12 @@ test('dry-run muestra setup, timeouts y pasos propios', (t) => {
         setup: ['npm ci'],
         steps: [
           { name: 'implement', agent: 'implement' },
-          { name: 'gates', command: ['npm test', 'npm run lint'], on_fail: 'implement', timeout_minutes: 5 },
+          {
+            name: 'gates',
+            command: ['npm test', 'npm run lint'],
+            on_fail: 'implement',
+            timeout_minutes: 5,
+          },
           { name: 'ship', agent: 'ship', pr: true },
         ],
       },
@@ -46,7 +51,10 @@ test('dry-run muestra setup, timeouts y pasos propios', (t) => {
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /Setup: npm ci/);
   assert.match(r.stdout, /max_iterations: 2, timeout por defecto: 20 min/);
-  assert.match(r.stdout, /gates\s+command: npm test && npm run lint\s+\[on_fail → implement, timeout 5 min\]/);
+  assert.match(
+    r.stdout,
+    /gates\s+command: npm test && npm run lint\s+\[on_fail → implement, timeout 5 min\]/,
+  );
   assert.doesNotMatch(r.stdout, /triage/);
 });
 

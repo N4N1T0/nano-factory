@@ -11,7 +11,8 @@ if (!file) {
 }
 const state = JSON.parse(readFileSync(file, 'utf8'));
 const args = process.argv.slice(2);
-(state.calls ??= []).push(args);
+state.calls ??= [];
+state.calls.push(args);
 
 const save = () => writeFileSync(file, JSON.stringify(state, null, 2));
 const out = (v) => {
@@ -28,14 +29,31 @@ const flag = (name) => {
   const i = args.indexOf(name);
   return i === -1 ? undefined : args[i + 1];
 };
-const pick = (obj, fields) => (fields ? Object.fromEntries(fields.split(',').map((f) => [f, obj[f] ?? null])) : obj);
+const pick = (obj, fields) =>
+  fields ? Object.fromEntries(fields.split(',').map((f) => [f, obj[f] ?? null])) : obj;
 const is = (...prefix) => prefix.every((p, i) => args[i] === p);
 
 if (is('issue', 'view')) {
   const n = args[2];
   const issue = state.issues?.[n];
-  if (!issue) fail(`GraphQL: Could not resolve to an issue or pull request with the number of ${n}. (repository.issue)`);
-  out(pick({ number: Number(n), state: 'OPEN', labels: [], comments: [], body: '', url: `https://github.com/${flag('-R')}/issues/${n}`, ...issue }, flag('--json')));
+  if (!issue)
+    fail(
+      `GraphQL: Could not resolve to an issue or pull request with the number of ${n}. (repository.issue)`,
+    );
+  out(
+    pick(
+      {
+        number: Number(n),
+        state: 'OPEN',
+        labels: [],
+        comments: [],
+        body: '',
+        url: `https://github.com/${flag('-R')}/issues/${n}`,
+        ...issue,
+      },
+      flag('--json'),
+    ),
+  );
 } else if (is('api', 'user')) {
   out(state.user ?? { login: 'tester' });
 } else {

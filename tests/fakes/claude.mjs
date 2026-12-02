@@ -34,11 +34,16 @@ if (logFile && existsSync(logFile)) {
     .filter((c) => c.agent === agent).length;
 }
 if (logFile) {
-  appendFileSync(logFile, `${JSON.stringify({ agent, args, cwd: process.cwd(), env: pickEnv() })}\n`);
+  appendFileSync(
+    logFile,
+    `${JSON.stringify({ agent, args, cwd: process.cwd(), env: pickEnv() })}\n`,
+  );
 }
 
 const entry = scenario[agent];
-const action = (Array.isArray(entry) ? entry[Math.min(count, entry.length - 1)] : entry) ?? { verdict: 'pass' };
+const action = (Array.isArray(entry) ? entry[Math.min(count, entry.length - 1)] : entry) ?? {
+  verdict: 'pass',
+};
 
 process.stdout.write(`${JSON.stringify({ type: 'system', subtype: 'init', agent })}\n`);
 
@@ -53,9 +58,14 @@ if (action.hang) {
 } else {
   if (!action.missing && action.verdict && process.env.FACTORY_RUN_DIR) {
     const name = action.artifact ?? agent;
-    writeFileSync(join(process.env.FACTORY_RUN_DIR, `${name}.json`), JSON.stringify({ verdict: action.verdict, ...action.extra }));
+    writeFileSync(
+      join(process.env.FACTORY_RUN_DIR, `${name}.json`),
+      JSON.stringify({ verdict: action.verdict, ...action.extra }),
+    );
   }
-  process.stdout.write(`${JSON.stringify({ type: 'result', subtype: 'success', result: `fake ${agent}: ${action.verdict ?? 'sin veredicto'}` })}\n`);
+  process.stdout.write(
+    `${JSON.stringify({ type: 'result', subtype: 'success', result: `fake ${agent}: ${action.verdict ?? 'sin veredicto'}` })}\n`,
+  );
   process.exit(action.exit ?? 0);
 }
 

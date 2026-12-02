@@ -1,11 +1,11 @@
 // Comprueba que los dobles del arnés se comportan como documenta tests/README.md.
 
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, existsSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { sandbox, isGhWrite } from './helpers/sandbox.mjs';
+import { test } from 'node:test';
+import { isGhWrite, sandbox } from './helpers/sandbox.mjs';
 
 test('el origin bare tiene la rama base con factory.yaml', (t) => {
   const sb = sandbox(t);
@@ -14,7 +14,9 @@ test('el origin bare tiene la rama base con factory.yaml', (t) => {
 });
 
 test('el claude falso sigue el guion y escribe el veredicto', (t) => {
-  const sb = sandbox(t, { claude: { review: [{ verdict: 'fail' }, { verdict: 'pass', extra: { notes: 'ok' } }] } });
+  const sb = sandbox(t, {
+    claude: { review: [{ verdict: 'fail' }, { verdict: 'pass', extra: { notes: 'ok' } }] },
+  });
   const runDir = join(sb.dir, 'run');
   mkdirSync(runDir);
   const call = () =>
@@ -25,9 +27,14 @@ test('el claude falso sigue el guion y escribe el veredicto', (t) => {
     });
 
   assert.equal(call().status, 0);
-  assert.deepEqual(JSON.parse(readFileSync(join(runDir, 'review.json'), 'utf8')), { verdict: 'fail' });
+  assert.deepEqual(JSON.parse(readFileSync(join(runDir, 'review.json'), 'utf8')), {
+    verdict: 'fail',
+  });
   assert.equal(call().status, 0);
-  assert.deepEqual(JSON.parse(readFileSync(join(runDir, 'review.json'), 'utf8')), { verdict: 'pass', notes: 'ok' });
+  assert.deepEqual(JSON.parse(readFileSync(join(runDir, 'review.json'), 'utf8')), {
+    verdict: 'pass',
+    notes: 'ok',
+  });
 
   const calls = sb.claudeCalls();
   assert.equal(calls.length, 2);

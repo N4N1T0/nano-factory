@@ -42,7 +42,8 @@ const PR_KEYS = ['template', 'draft', 'reviewers'];
 
 // Claves que existieron en versiones anteriores del diseño.
 const REMOVED_KEYS = {
-  agents: 'el bloque `agents` ya no existe: el archivo de cada agente está en la carpeta del harness y el comando lo genera su adaptador',
+  agents:
+    'el bloque `agents` ya no existe: el archivo de cada agente está en la carpeta del harness y el comando lo genera su adaptador',
   concurrency: '`concurrency` ya no existe: v1 procesa un issue a la vez',
 };
 
@@ -85,7 +86,9 @@ export function normalizeConfig(raw) {
 
   const base = optString(raw, 'base', DEFAULTS.base, problems);
   const workdir = optString(raw, 'workdir', DEFAULTS.workdir, problems);
-  const poll_seconds = optPositive(raw, 'poll_seconds', DEFAULTS.poll_seconds, problems, { integer: true });
+  const poll_seconds = optPositive(raw, 'poll_seconds', DEFAULTS.poll_seconds, problems, {
+    integer: true,
+  });
 
   const harness = raw.harness ?? DEFAULTS.harness;
   if (!HARNESSES.includes(harness)) {
@@ -110,13 +113,17 @@ function normalizeLabels(raw, problems) {
   const labels = { ...DEFAULT_LABELS };
   for (const key of Object.keys(DEFAULT_LABELS)) {
     if (raw[key] === undefined) continue;
-    if (typeof raw[key] !== 'string' || !raw[key].trim()) problems.push(`\`labels.${key}\` debe ser un texto no vacío`);
+    if (typeof raw[key] !== 'string' || !raw[key].trim())
+      problems.push(`\`labels.${key}\` debe ser un texto no vacío`);
     else labels[key] = raw[key];
   }
   const seen = new Map();
   for (const [key, name] of Object.entries(labels)) {
     const lower = name.toLowerCase();
-    if (seen.has(lower)) problems.push(`\`labels.${key}\` repite el label de \`labels.${seen.get(lower)}\` (GitHub no distingue mayúsculas)`);
+    if (seen.has(lower))
+      problems.push(
+        `\`labels.${key}\` repite el label de \`labels.${seen.get(lower)}\` (GitHub no distingue mayúsculas)`,
+      );
     else seen.set(lower, key);
   }
   return labels;
@@ -135,9 +142,15 @@ function normalizePipeline(raw, problems) {
     allowZero: true,
     path: 'pipeline.',
   });
-  const step_timeout_minutes = optPositive(p, 'step_timeout_minutes', DEFAULTS.step_timeout_minutes, problems, {
-    path: 'pipeline.',
-  });
+  const step_timeout_minutes = optPositive(
+    p,
+    'step_timeout_minutes',
+    DEFAULTS.step_timeout_minutes,
+    problems,
+    {
+      path: 'pipeline.',
+    },
+  );
 
   let setup = [];
   if (p.setup !== undefined) {
@@ -171,24 +184,33 @@ function normalizePipeline(raw, problems) {
     const hasAgent = s.agent !== undefined;
     const hasCommand = s.command !== undefined;
     let type = null;
-    if (hasAgent && hasCommand) problems.push(`${label}: tiene \`agent\` y \`command\` a la vez; usa solo uno`);
+    if (hasAgent && hasCommand)
+      problems.push(`${label}: tiene \`agent\` y \`command\` a la vez; usa solo uno`);
     else if (!hasAgent && !hasCommand) problems.push(`${label}: necesita \`agent\` o \`command\``);
     else if (hasAgent) {
-      if (typeof s.agent !== 'string' || !s.agent.trim()) problems.push(`${label}: \`agent\` debe ser un nombre de agente`);
+      if (typeof s.agent !== 'string' || !s.agent.trim())
+        problems.push(`${label}: \`agent\` debe ser un nombre de agente`);
       else type = 'agent';
     } else if (isStringList(s.command)) type = 'command';
     else problems.push(`${label}: \`command\` debe ser una lista de comandos (textos no vacíos)`);
 
     if (s.on_fail !== undefined && !names.has(s.on_fail)) {
-      problems.push(`${label}: \`on_fail\` debe apuntar a un paso anterior (\`${s.on_fail}\` no lo es)`);
+      problems.push(
+        `${label}: \`on_fail\` debe apuntar a un paso anterior (\`${s.on_fail}\` no lo es)`,
+      );
     }
 
-    if (s.timeout_minutes !== undefined && !(typeof s.timeout_minutes === 'number' && s.timeout_minutes > 0)) {
+    if (
+      s.timeout_minutes !== undefined &&
+      !(typeof s.timeout_minutes === 'number' && s.timeout_minutes > 0)
+    ) {
       problems.push(`${label}: \`timeout_minutes\` debe ser un número mayor que 0`);
     }
 
-    if (s.pr !== undefined && typeof s.pr !== 'boolean') problems.push(`${label}: \`pr\` debe ser true o false`);
-    if (s.pr === true && type === 'command') problems.push(`${label}: \`pr: true\` solo vale en un paso \`agent\``);
+    if (s.pr !== undefined && typeof s.pr !== 'boolean')
+      problems.push(`${label}: \`pr\` debe ser true o false`);
+    if (s.pr === true && type === 'command')
+      problems.push(`${label}: \`pr: true\` solo vale en un paso \`agent\``);
 
     if (typeof s.name === 'string') names.add(s.name);
     steps.push({
@@ -204,7 +226,9 @@ function normalizePipeline(raw, problems) {
 
   const prSteps = steps.filter((s) => s.pr);
   if (prSteps.length > 1) {
-    problems.push(`solo un paso puede tener \`pr: true\` (hay ${prSteps.length}: ${prSteps.map((s) => s.name).join(', ')})`);
+    problems.push(
+      `solo un paso puede tener \`pr: true\` (hay ${prSteps.length}: ${prSteps.map((s) => s.name).join(', ')})`,
+    );
   }
 
   return { max_iterations, step_timeout_minutes, setup, steps };
@@ -231,7 +255,9 @@ function normalizePr(raw, problems) {
   else if (Array.isArray(r)) {
     const bad = r.filter((m) => typeof m !== 'string' || !MENTION.test(m));
     if (bad.length) {
-      problems.push(`\`pr.reviewers\`: menciones sin formato @usuario: ${bad.map((m) => JSON.stringify(m)).join(', ')} (en YAML van entre comillas)`);
+      problems.push(
+        `\`pr.reviewers\`: menciones sin formato @usuario: ${bad.map((m) => JSON.stringify(m)).join(', ')} (en YAML van entre comillas)`,
+      );
     } else reviewers = [...new Set(r)];
   } else {
     problems.push('`pr.reviewers` debe ser `auto`, `none` o una lista de menciones "@usuario"');
@@ -254,12 +280,24 @@ function optString(obj, key, def, problems, path = '') {
   return def;
 }
 
-function optPositive(obj, key, def, problems, { integer = false, allowZero = false, path = '' } = {}) {
+function optPositive(
+  obj,
+  key,
+  def,
+  problems,
+  { integer = false, allowZero = false, path = '' } = {},
+) {
   const v = obj[key];
   if (v === undefined) return def;
-  const ok = typeof v === 'number' && Number.isFinite(v) && (allowZero ? v >= 0 : v > 0) && (!integer || Number.isInteger(v));
+  const ok =
+    typeof v === 'number' &&
+    Number.isFinite(v) &&
+    (allowZero ? v >= 0 : v > 0) &&
+    (!integer || Number.isInteger(v));
   if (ok) return v;
-  problems.push(`\`${path}${key}\` debe ser un número ${integer ? 'entero ' : ''}${allowZero ? '>= 0' : '> 0'}`);
+  problems.push(
+    `\`${path}${key}\` debe ser un número ${integer ? 'entero ' : ''}${allowZero ? '>= 0' : '> 0'}`,
+  );
   return def;
 }
 

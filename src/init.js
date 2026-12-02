@@ -1,7 +1,7 @@
 // Wizard `factory init`: deja un repo listo para `factory start`.
-// Pide harness, repo, comandos de setup y gates; escribe factory.yaml,
-// copia los agentes por defecto, genera los permisos de Claude, copia la
-// plantilla de PR, actualiza .gitignore y crea los labels que faltan.
+// Pide harness, repo, comandos de setup, gates y, con `custom`, la plantilla de comando;
+// escribe factory.yaml, copia los agentes por defecto, genera los permisos de Claude,
+// copia la plantilla de PR, actualiza .gitignore y crea los labels que faltan.
 
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
@@ -9,7 +9,8 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { stringify } from 'yaml';
 
-import { CONFIG_FILE, DEFAULT_LABELS } from './config.js';
+import { CONFIG_FILE, DEFAULT_LABELS, HARNESSES } from './config.js';
+import { plantillaProblema } from './harnesses/custom.js';
 import { agentDir, harness as resolver } from './harnesses/index.js';
 import { ensureLabels } from './labels.js';
 
@@ -21,6 +22,9 @@ const PR_TEMPLATE = join(TEMPLATES_DIR, 'pr-template.md');
 const GITIGNORE_ADDITIONS = ['.factory/*', '!.factory/pr-template.md'];
 
 const PR_TEMPLATE_DEST = '.factory/pr-template.md';
+
+// Harness que se propone si no se responde nada.
+const HARNESS_POR_DEFECTO = 'claude';
 
 // Pasos por defecto. Los comandos de `setup` y `gates` se piden al usuario.
 export function defaultSteps(gatesCommands) {
@@ -36,13 +40,14 @@ export function defaultSteps(gatesCommands) {
   ];
 }
 
-export function factoryYaml(repo, harness, setupCommands, gatesCommands) {
+export function factoryYaml(repo, harness, setupCommands, gatesCommands, harnessCommand = null) {
   return stringify({
     repo,
     base: 'main',
     poll_seconds: 60,
     workdir: '.factory/work',
     harness,
+    ...(harnessCommand ? { harness_command: harnessCommand } : {}),
     labels: DEFAULT_LABELS,
     pipeline: {
       max_iterations: 3,
@@ -57,9 +62,6 @@ export function factoryYaml(repo, harness, setupCommands, gatesCommands) {
     },
   });
 }
-
-// Único harness con soporte verificado (AGENTS.md, handoff §7.1).
-const HARNESS_VERIFICADO = 'claude';
 
 // Permisos de Claude: allow mínimo (lectura, edición y los gates) y deny explícito.
 // Una ejecución desatendida no espera aprobación gracias a `--permission-prompts none` (adaptador claude).
@@ -141,9 +143,17 @@ export async function init(cwd, opts = {}) {
   let repo = opts.repo;
   let setupTexto = opts.setup;
   let gatesTexto = opts.gates;
+  let plantilla = opts.command;
 
+  const faltaPlantilla = () => (harness ?? '') === 'custom' && plantilla === undefined;
   let respuestas = [];
-  if (!harness || !repo || setupTexto === undefined || gatesTexto === undefined) {
+  if (
+    !harness ||
+    !repo ||
+    setupTexto === undefined ||
+    gatesTexto === undefined ||
+    faltaPlantilla()
+  ) {
     respuestas = await leerStdin();
   }
   let i = 0;
@@ -152,11 +162,9 @@ export async function init(cwd, opts = {}) {
     return valor === undefined || valor === '' ? porDefecto : valor;
   };
 
-  if (!harness) harness = siguiente(HARNESS_VERIFICADO);
-  if (harness !== HARNESS_VERIFICADO) {
-    throw new Error(
-      `Harness no verificado: ${harness}. Solo ${HARNESS_VERIFICADO} está verificado; codex y custom siguen sin probar.`,
-    );
+  if (!harness) harness = siguiente(HARNESS_POR_DEFECTO);
+  if (!HARNESSES.includes(harness)) {
+    throw new Error(`Harness desconocido: ${harness}. Debe ser uno de: ${HARNESSES.join(', ')}.`);
   }
   if (!repo) repo = siguiente('');
   if (!REPO_RE.test(repo)) {
@@ -164,16 +172,30 @@ export async function init(cwd, opts = {}) {
   }
   if (setupTexto === undefined) setupTexto = siguiente('');
   if (gatesTexto === undefined) gatesTexto = siguiente('');
+  if (faltaPlantilla()) plantilla = siguiente('');
+
+  if (harness === 'custom') {
+    const problema = plantillaProblema(plantilla);
+    if (problema) throw new Error(problema);
+  } else if (plantilla !== undefined) {
+    throw new Error('--command solo vale con --harness custom.');
+  }
 
   const setupCommands = splitCommands(setupTexto);
   const gatesCommands = splitCommands(gatesTexto);
   const adaptador = resolver(harness);
   // factory solo carga los agentes de la carpeta del harness: otra carpeta quedaría sin uso.
+  // Un harness sin carpeta de agentes (custom) los gestiona su plantilla de comando.
   const agentesDestino = agentDir(harness);
   if (opts.agentsDir && posix.normalize(opts.agentsDir) !== agentesDestino) {
     throw new Error(
-      `--agents solo admite ${agentesDestino}: factory carga los agentes de esa carpeta.`,
+      agentesDestino
+        ? `--agents solo admite ${agentesDestino}: factory carga los agentes de esa carpeta.`
+        : `--agents no aplica al harness ${harness}: sus agentes los gestiona su plantilla de comando.`,
     );
+  }
+  if (opts.skillsDir && !adaptador.dirs.skills) {
+    throw new Error(`--skills no aplica al harness ${harness}: no tiene skills.`);
   }
   const omitidos = [];
 
@@ -182,24 +204,38 @@ export async function init(cwd, opts = {}) {
   }
 
   // 1. factory.yaml (ya se comprobó arriba que se puede sobrescribir).
-  writeFileSync(configFile, factoryYaml(repo, harness, setupCommands, gatesCommands));
+  writeFileSync(
+    configFile,
+    factoryYaml(
+      repo,
+      harness,
+      setupCommands,
+      gatesCommands,
+      harness === 'custom' ? plantilla : null,
+    ),
+  );
 
   // 2. Agentes por defecto en la carpeta del harness (sin --force no se sobrescriben).
   const creados = [];
-  for (const archivo of readdirSync(AGENT_TEMPLATES).filter((f) => f.endsWith('.md'))) {
-    const ruta = posix.join(agentesDestino, archivo);
-    const contenido = readFileSync(join(AGENT_TEMPLATES, archivo), 'utf8');
-    if (escribirArchivo(join(cwd, ruta), contenido, force)) creados.push(ruta);
-    else omitidos.push(ruta);
+  if (agentesDestino) {
+    for (const archivo of readdirSync(AGENT_TEMPLATES).filter((f) => f.endsWith('.md'))) {
+      const ruta = posix.join(agentesDestino, archivo);
+      const contenido = readFileSync(join(AGENT_TEMPLATES, archivo), 'utf8');
+      if (escribirArchivo(join(cwd, ruta), contenido, force)) creados.push(ruta);
+      else omitidos.push(ruta);
+    }
   }
 
-  // 3. Permisos de Claude (.claude/settings.json).
-  const settingsCreado = escribirArchivo(
-    join(cwd, '.claude', 'settings.json'),
-    claudeSettings(gatesCommands),
-    force,
-  );
-  if (!settingsCreado) omitidos.push('.claude/settings.json');
+  // 3. Permisos del harness (solo Claude: .claude/settings.json).
+  let settingsCreado = false;
+  if (adaptador.permissions) {
+    settingsCreado = escribirArchivo(
+      join(cwd, adaptador.permissions),
+      claudeSettings(gatesCommands),
+      force,
+    );
+    if (!settingsCreado) omitidos.push(adaptador.permissions);
+  }
 
   // 4. Skills (opcional): cada entrada de la carpeta indicada va a la carpeta de skills del harness.
   const skills = [];
@@ -243,11 +279,13 @@ export async function init(cwd, opts = {}) {
   return {
     repo,
     harness,
+    sinVerificar: !adaptador.verified,
     configFile: CONFIG_FILE,
     creados,
     omitidos,
     skills,
     settingsCreado,
+    settingsRuta: adaptador.permissions,
     templateCreado,
     gitignoreModificado,
     labelsCreados,

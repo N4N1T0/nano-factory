@@ -165,12 +165,12 @@ test('settings.json permite los gates y deniega push, commit y gh', (t) => {
   assert.ok(permissions.deny.includes('Bash(gh:*)'));
 });
 
-test('factory init rechaza codex y custom: solo claude está verificado', (t) => {
+test('factory init rechaza un harness desconocido', (t) => {
   const sb = sandbox(t, BASE);
   const r = sb.run([
     'init',
     '--harness',
-    'codex',
+    'cursor',
     '--repo',
     'acme/widgets',
     '--setup',
@@ -179,7 +179,7 @@ test('factory init rechaza codex y custom: solo claude está verificado', (t) =>
     '',
   ]);
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /Solo claude está verificado/);
+  assert.match(r.stderr, /Harness desconocido: cursor/);
   assert.equal(existsSync(join(sb.repo, 'factory.yaml')), false);
 });
 

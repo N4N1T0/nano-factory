@@ -15,8 +15,20 @@ export class StepTimeoutError extends Error {
 // Ejecuta `cmd` con `args` y emite cada línea de salida (stdout y stderr)
 // con el prefijo dado. Devuelve { code, stdout, stderr, timedOut }.
 // Si `timeoutMs` se agota, mata el proceso y timedOut = true.
-// Si se pasa `stdin`, se escribe en la entrada estándar y se cierra.
-export function spawnStream({ cmd, args = [], cwd, env, prefix, timeoutMs, onLine, stdin }) {
+// Si se pasa `stdin`, se escribe en la entrada estándar y se cierra (siempre se cierra,
+// para que un proceso que lea la entrada no se quede esperando). Con `shell: true`,
+// `cmd` es una línea de comando que ejecuta la shell del sistema.
+export function spawnStream({
+  cmd,
+  args = [],
+  cwd,
+  env,
+  prefix,
+  timeoutMs,
+  onLine,
+  stdin,
+  shell = false,
+}) {
   return new Promise((resolve) => {
     let stdout = '';
     let stderr = '';
@@ -30,7 +42,10 @@ export function spawnStream({ cmd, args = [], cwd, env, prefix, timeoutMs, onLin
       }
     };
 
-    const child = spawn(cmd, args, { cwd, env, encoding: 'utf8', input: stdin });
+    const child = spawn(cmd, args, { cwd, env, shell });
+    // Si el proceso termina sin leer la entrada, escribir en ella da EPIPE: no es un fallo del paso.
+    child.stdin.on('error', () => {});
+    child.stdin.end(stdin);
 
     const onData = (_stream, name, chunk) => {
       const text = chunk.toString();
@@ -64,6 +79,12 @@ export function spawnStream({ cmd, args = [], cwd, env, prefix, timeoutMs, onLin
         } catch {
           // mejor esfuerzo
         }
+        // Con shell, matar la shell no mata a sus hijos, que pueden seguir con las tuberías
+        // abiertas: se cierran aquí para que el proceso no espere a un hijo huérfano, no se
+        // espera a 'close' y el paso cuenta como fallo ya.
+        child.stdout.destroy();
+        child.stderr.destroy();
+        resolve({ code: null, stdout, stderr, timedOut: true });
       }, timeoutMs);
     }
   });

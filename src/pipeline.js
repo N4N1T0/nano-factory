@@ -188,7 +188,10 @@ function runCommandStep(step, { worktree: wd, execDir, env }) {
   return { verdict: 'pass', log: '' };
 }
 
-async function runAgentStep(step, { worktree: wd, execDir, env, harnessName, number }) {
+async function runAgentStep(
+  step,
+  { worktree: wd, execDir, env, harnessName, harnessCommand, number },
+) {
   const adapter = harness(harnessName);
   if (!adapter?.command) {
     return {
@@ -200,20 +203,30 @@ async function runAgentStep(step, { worktree: wd, execDir, env, harnessName, num
   // Captura el estado del worktree antes del paso para detectar ediciones no autorizadas.
   const statusBefore = git(['status', '--porcelain'], { cwd: wd }).stdout;
 
-  const { cmd, args, stdin } = adapter.command({
-    agentName: step.agent,
-    agentFile: `${step.agent}.md`,
-    promptFile: joinPath(execDir, 'context.md'),
-  });
+  // El archivo del agente vive en la carpeta del harness dentro del worktree.
+  const agentesDir = adapter.dirs?.agents;
+  let launch;
+  try {
+    launch = adapter.command({
+      agentName: step.agent,
+      agentFile: agentesDir ? joinPath(wd, agentesDir, `${step.agent}.md`) : null,
+      promptFile: joinPath(execDir, 'context.md'),
+      template: harnessCommand,
+    });
+  } catch (err) {
+    return { verdict: 'fail', log: err.message };
+  }
 
-  // Resuelve el binario externo (respeta FACTORY_<NOMBRE>_BIN para fakes en tests).
-  const resolved = binCommand(cmd, args);
+  // Un comando con shell (custom) se ejecuta tal cual; los demás resuelven su binario
+  // (FACTORY_<NOMBRE>_BIN sustituye el binario en los tests).
+  const resolved = launch.shell ? launch : binCommand(launch.cmd, launch.args);
 
   const prefix = `#${number} [${step.name}]`;
   const r = await spawnStream({
     cmd: resolved.cmd,
     args: resolved.args,
-    stdin,
+    stdin: launch.stdin,
+    shell: launch.shell === true,
     cwd: wd,
     env,
     timeoutMs: step.timeout_minutes * 60 * 1000,
@@ -352,6 +365,7 @@ export async function processIssue(config, issue, { force } = {}) {
         execDir,
         env,
         harnessName: config.harness,
+        harnessCommand: config.harness_command,
         number,
       });
     }

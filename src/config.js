@@ -3,6 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
+import { plantillaProblema } from './harnesses/custom.js';
 
 export const CONFIG_FILE = 'factory.yaml';
 
@@ -35,7 +36,17 @@ const DEFAULTS = {
   pr_template: '.factory/pr-template.md',
 };
 
-const TOP_KEYS = ['repo', 'base', 'poll_seconds', 'workdir', 'harness', 'labels', 'pipeline', 'pr'];
+const TOP_KEYS = [
+  'repo',
+  'base',
+  'poll_seconds',
+  'workdir',
+  'harness',
+  'harness_command',
+  'labels',
+  'pipeline',
+  'pr',
+];
 const PIPELINE_KEYS = ['max_iterations', 'step_timeout_minutes', 'setup', 'steps'];
 const STEP_KEYS = ['name', 'agent', 'command', 'on_fail', 'timeout_minutes', 'pr'];
 const PR_KEYS = ['template', 'draft', 'reviewers'];
@@ -94,13 +105,47 @@ export function normalizeConfig(raw) {
   if (!HARNESSES.includes(harness)) {
     problems.push(`\`harness\` debe ser uno de: ${HARNESSES.join(', ')}`);
   }
+  const harness_command = normalizeHarnessCommand(raw.harness_command, harness, problems);
 
   const labels = normalizeLabels(raw.labels, problems);
   const pipeline = normalizePipeline(raw.pipeline, problems);
   const pr = normalizePr(raw.pr, problems);
 
   if (problems.length) throw new ConfigError(problems);
-  return { repo, base, poll_seconds, workdir, harness, labels, pipeline, pr };
+  return {
+    repo,
+    base,
+    poll_seconds,
+    workdir,
+    harness,
+    harness_command,
+    labels,
+    pipeline,
+    pr,
+  };
+}
+
+// `harness_command` es obligatorio con `harness: custom` y no vale con ningún otro.
+function normalizeHarnessCommand(raw, harness, problems) {
+  // Un harness desconocido ya tiene su propio error: no se añaden más.
+  if (!HARNESSES.includes(harness)) return null;
+  if (raw === undefined || raw === null) {
+    if (harness === 'custom')
+      problems.push(
+        '`harness: custom` necesita `harness_command`: la plantilla de comando del agente',
+      );
+    return null;
+  }
+  if (harness !== 'custom') {
+    problems.push('`harness_command` solo vale con `harness: custom`');
+    return null;
+  }
+  const problema = plantillaProblema(raw);
+  if (problema) {
+    problems.push(`\`harness_command\`: ${problema}`);
+    return null;
+  }
+  return raw;
 }
 
 function normalizeLabels(raw, problems) {

@@ -59,7 +59,7 @@ export function commentIssue(config, number, body) {
   gh(['issue', 'comment', String(number), '--repo', config.repo, '--body', body]);
 }
 
-function finalizar(config, number, result) {
+export function finalizar(config, number, result) {
   gh([
     'issue',
     'edit',
@@ -155,7 +155,7 @@ export async function runManual(config, number, { force = false } = {}) {
 }
 
 // Valida ship.json y publica la PR (commit, push, gh pr create).
-function publicarPR(config, issue, result, { force }) {
+export function publicarPR(config, issue, result, { force }) {
   const number = issue.number;
   const shipPath = join(result.execDir, 'ship.json');
   if (!existsSync(shipPath)) {

@@ -28,10 +28,8 @@ test('flag desconocido con un número falla', (t) => {
 
 test('los comandos pendientes lo dicen sin tocar nada', (t) => {
   const sb = sandbox(t);
-  for (const cmd of ['init', 'start', 'stop', 'run']) {
-    const r = sb.run([cmd]);
-    assert.equal(r.code, 1);
-    assert.match(r.stderr, /aún no está implementado/);
-  }
+  const r = sb.run(['init']);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /aún no está implementado/);
   assert.deepEqual(sb.ghCalls(), []);
 });

@@ -2,6 +2,7 @@
 // CLI de nano-factory.
 
 import { loadConfig } from '../src/config.js';
+import { runDaemon, startDaemon, stopDaemon } from '../src/daemon.js';
 import { dryRun } from '../src/dry.js';
 import { labelsCommand } from '../src/labels.js';
 import { runManual } from '../src/run.js';
@@ -14,7 +15,7 @@ const USAGE = `Uso:
   factory labels [--dry-run]
   factory help`;
 
-const NOT_YET = new Set(['init', 'start', 'stop', 'run']);
+const NOT_YET = new Set(['init']);
 
 function parseArgs(argv) {
   const flags = new Set();
@@ -40,6 +41,42 @@ async function main(argv) {
   }
 
   const cwd = process.cwd();
+
+  if (command === 'start') {
+    const unknown = [...flags].filter((f) => f !== 'help');
+    if (unknown.length || rest.length) {
+      console.error(
+        `Argumentos no válidos: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
+      );
+      return 1;
+    }
+    const config = loadConfig(cwd);
+    return startDaemon(config, { cwd });
+  }
+
+  if (command === 'stop') {
+    const unknown = [...flags].filter((f) => f !== 'help');
+    if (unknown.length || rest.length) {
+      console.error(
+        `Argumentos no válidos: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
+      );
+      return 1;
+    }
+    return stopDaemon({ cwd });
+  }
+
+  if (command === 'run') {
+    const unknown = [...flags].filter((f) => f !== 'help');
+    if (unknown.length || rest.length) {
+      console.error(
+        `Argumentos no válidos: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
+      );
+      return 1;
+    }
+    const config = loadConfig(cwd);
+    await runDaemon(config, { cwd });
+    return 0;
+  }
 
   if (command === 'labels') {
     const unknown = [...flags].filter((f) => f !== 'dry-run');

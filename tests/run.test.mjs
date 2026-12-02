@@ -525,3 +525,84 @@ test('paso agent con on_fail vuelve atrás y agota max_iterations', (t) => {
   assert.ok(comment);
   assert.match(comment.body, /agotaron las vueltas/);
 });
+
+test('review que modifica el worktree falla aunque su veredicto sea pass', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        steps: [
+          { name: 'implement', agent: 'implement' },
+          { name: 'review', agent: 'review' },
+        ],
+      },
+    },
+    claude: {
+      implement: { verdict: 'pass' },
+      review: { verdict: 'pass', edit: { 'fichero.txt': 'contenido' } },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
+  const comment = lastComment(sb, 7);
+  assert.ok(comment);
+  assert.match(comment.body, /modificó el worktree/);
+});
+
+test('agotar max_iterations incluye el último review.json en el comentario', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        max_iterations: 1,
+        steps: [
+          { name: 'implement', agent: 'implement' },
+          { name: 'review', agent: 'review', on_fail: 'implement' },
+        ],
+      },
+    },
+    claude: {
+      implement: { verdict: 'pass' },
+      review: { verdict: 'fail' },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
+  const comment = lastComment(sb, 7);
+  assert.ok(comment);
+  assert.match(comment.body, /agotaron las vueltas/);
+  assert.match(comment.body, /"verdict":"fail"/);
+});
+
+test('convergencia: review falla una vez, implement corrige y el pipeline sigue', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        max_iterations: 2,
+        steps: [
+          { name: 'implement', agent: 'implement' },
+          { name: 'review', agent: 'review', on_fail: 'implement' },
+        ],
+      },
+    },
+    claude: {
+      implement: { verdict: 'pass' },
+      review: [{ verdict: 'fail' }, { verdict: 'pass' }],
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
+});

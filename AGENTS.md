@@ -1,32 +1,34 @@
 # AGENTS.md
 
-nano-factory: CLI npm (`factory`) que corre como daemon y lleva issues de GitHub con label `factory-ready` a una PR mediante un pipeline de pasos (agentes de IA o comandos). Aún no hay código: se escribe desde cero siguiendo el diseño. Idioma del proyecto: español (código, comentarios, docs, mensajes de CLI).
+nano-factory: an npm CLI (`factory`) that runs as a daemon and takes GitHub issues labelled `factory-ready` through to a PR via a pipeline of steps (AI agents or commands). Language: Markdown documentation in British English; code, comments and CLI messages in Spanish.
 
-## Fuente de verdad
+## Source of truth
 
-[`docs/handoff-diseno.md`](docs/handoff-diseno.md) es el diseño. Léelo antes de escribir o cambiar código. Secciones clave:
+[`docs/handoff-diseno.md`](docs/handoff-diseno.md) is the design. Read it before writing or changing code. Key sections:
 
-- §2 decisiones tomadas: respétalas; para reabrir una, pregunta al usuario.
-- §5 contrato pipeline ↔ agentes: rutas, `context.md`, `<paso>.json` con `verdict` y variables `FACTORY_*`.
+- §2 decisions taken: respect them; to reopen one, ask the user.
+- §5 pipeline ↔ agents contract: paths, `context.md`, `<step>.json` with `verdict`, and the `FACTORY_*` variables.
+- §9 package structure: each module in `src/` and its responsibility.
+- §14 open work.
 
-Vocabulario en [`GLOSSARY.md`](GLOSSARY.md).
-- §9 estructura del paquete: cada módulo de `src/` y su responsabilidad.
-- §14 pendientes: trabajo abierto.
+Vocabulary in [`GLOSSARY.md`](GLOSSARY.md). Work is split into tickets under #1.
 
-Si cambias una decisión de diseño, actualiza el handoff en el mismo cambio.
+If you change a design decision, update the handoff in the same change.
 
-## Restricciones
+## Constraints
 
-- **Mínimo:** Node >= 20, ESM (`type: module`), única dependencia `yaml`. Para añadir otra, pregunta.- **GitHub solo vía CLI `gh`.** Sin SDK ni gestión de tokens propia.
-- **Estado solo en labels de GitHub.** Sin base de datos ni ficheros de estado más allá de `.factory/` (PID, log, worktrees, artefactos de run).
-- **Ship:** el agente solo redacta la PR; commit, push y `gh pr create` son código. Decisión del usuario. Sin workflow de revisión en GitHub Actions.
-- **Nombres de labels y de agentes:** pregunta al usuario antes de cambiarlos.
-- **Harnesses:** un adaptador por CLI en `src/harnesses/` con `supports`, `dirs`, `permissions`, `command()` y `formatLine()`. Solo `claude` se considera soportado; marca `codex` y `custom` como sin verificar hasta probarlos.
-- **Dry-run** nunca toca labels, worktrees ni agentes.
+- **Minimal:** Node >= 20, ESM (`type: module`), `yaml` as the only dependency. Ask before adding another.
+- **GitHub only via the `gh` CLI.** No SDK and no token handling of our own.
+- **State only in GitHub labels.** No database and no state files beyond `.factory/` (PID, log, locks, worktrees, execution artefacts).
+- **Ship:** the agent only drafts the PR; commit, push and `gh pr create` are code. The user's decision. No review workflow in GitHub Actions.
+- **Label and agent names:** ask the user before changing them.
+- **Harnesses:** one adapter per CLI in `src/harnesses/` with `supports`, `dirs`, `permissions`, `command()` and `formatLine()`. Only `claude` counts as supported; mark `codex` and `custom` as unverified until tested.
+- **Dry-run** never touches labels, worktrees or agents.
 
-## Verificación
+## Verification
 
-Flags de CLIs externos (`claude --agent`, `--verbose`, `--output-format stream-json`, `codex exec` con stdin, `tools:` en frontmatter) están sin confirmar: compruébalos con `--help` de la versión instalada antes de depender de ellos.
+`npm test` must pass. Tests go through a single seam, the `factory` process (see `tests/README.md`).
 
-Un cambio está terminado cuando `factory <número> --dry-run` pasa contra un repo de prueba y, si toca el pipeline, un issue real recorre el ciclo hasta `factory-review` o el fallo esperado.
+External CLI flags (`claude --agent`, `--verbose`, `--output-format stream-json`, `codex exec` with stdin, `tools:` in frontmatter) are unconfirmed: check them with `--help` on the installed version before relying on them.
 
+A change is done when `factory <number> --dry-run` passes against a test repo and, if it touches the pipeline, a real issue goes through the cycle to `factory-review` or the expected failure.

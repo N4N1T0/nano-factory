@@ -4,46 +4,46 @@
 npm test
 ```
 
-Runner nativo `node:test`, sin dependencias. Se ejecutan los archivos `*.test.mjs`.
+Native `node:test` runner, no dependencies. Runs the `*.test.mjs` files.
 
-## Una sola costura: el proceso `factory`
+## One seam: the `factory` process
 
-Los tests no importan módulos de `src/`. Lanzan `bin/factory.js` como subproceso dentro de un sandbox y comprueban solo lo que vería un usuario: salida, código de salida, llamadas a `gh` y estado de git.
+The tests do not import modules from `src/`. They launch `bin/factory.js` as a subprocess inside a sandbox and check only what a user would see: output, exit code, calls to `gh` and git state.
 
 ```js
 import { sandbox } from './helpers/sandbox.mjs';
 
 test('...', (t) => {
   const sb = sandbox(t, {
-    config: { repo: 'acme/widgets' },            // factory.yaml (objeto, texto o null)
-    files: { '.factory/pr-template.md': '...' }, // commit inicial de la rama base
-    issues: { 7: { title: 'Bug', body: '...' } },// issues del gh falso
-    claude: { review: { verdict: 'fail' } },     // guion del claude falso
+    config: { repo: 'acme/widgets' },            // factory.yaml (object, text or null)
+    files: { '.factory/pr-template.md': '...' }, // initial commit on the base branch
+    issues: { 7: { title: 'Bug', body: '...' } },// issues served by the fake gh
+    claude: { review: { verdict: 'fail' } },     // script for the fake claude
   });
   const r = sb.run(['7', '--dry-run']);          // { code, stdout, stderr }
   assert.deepEqual(sb.ghWrites(), []);
 });
 ```
 
-`sandbox(t, ...)` crea en un directorio temporal, que se borra al terminar el test:
+`sandbox(t, ...)` creates, in a temporary directory that is deleted when the test ends:
 
-- `origin.git`: repo bare que hace de `origin`, con la rama `main`.
-- `repo/`: clon de trabajo con `factory.yaml` y `files` commiteados y subidos. Es el `cwd` de `factory`.
-- `gh-state.json`: estado del `gh` falso.
+- `origin.git`: a bare repo acting as `origin`, with a `main` branch.
+- `repo/`: a working clone with `factory.yaml` and `files` committed and pushed. It is the `cwd` for `factory`.
+- `gh-state.json`: the fake `gh`'s state.
 
-Lo que devuelve:
+What it returns:
 
-| Miembro | Qué es |
+| Member | What it is |
 | --- | --- |
-| `run(args)` | Lanza `factory <args>` en `repo/`. |
-| `git(...args)` | `git` en `repo/`. |
-| `ghState()` / `ghCalls()` / `ghWrites()` | Estado del `gh` falso, todas sus llamadas o solo las que escriben en GitHub. |
-| `claudeCalls()` | Invocaciones del `claude` falso: agente, argumentos, `cwd` y variables `FACTORY_*`. |
-| `env` | Entorno con el que se lanza `factory`. |
+| `run(args)` | Runs `factory <args>` in `repo/`. |
+| `git(...args)` | `git` in `repo/`. |
+| `ghState()` / `ghCalls()` / `ghWrites()` | The fake `gh`'s state, all its calls, or only the calls that write to GitHub. |
+| `claudeCalls()` | Invocations of the fake `claude`: agent, arguments, `cwd` and `FACTORY_*` variables. |
+| `env` | The environment `factory` is launched with. |
 
-## Dobles
+## Fakes
 
-`factory` resuelve los binarios externos con `FACTORY_<NOMBRE>_BIN` (p. ej. `FACTORY_GH_BIN`). Si apunta a un `.mjs`, lo ejecuta con Node. El sandbox apunta `gh` y `claude` a los dobles de `tests/fakes/`. Así funcionan también en Windows, donde `spawn` sin shell no ejecuta `.cmd`.
+`factory` resolves external binaries through `FACTORY_<NAME>_BIN` (e.g. `FACTORY_GH_BIN`). If it points to a `.mjs` file, it runs it with Node. The sandbox points `gh` and `claude` at the fakes in `tests/fakes/`. This also works on Windows, where `spawn` without a shell cannot run `.cmd` files.
 
-- **`fakes/gh.mjs`**: responde desde `gh-state.json` (`issues`, `user`) y registra cada llamada en `calls`. Un subcomando que no conoce falla con `fake gh: comando no soportado`: amplíalo cuando un ticket necesite uno nuevo.
-- **`fakes/claude.mjs`**: sigue el guion por agente (`--agent`). Cada acción puede escribir `<artifact>.json` con un `verdict` en `FACTORY_RUN_DIR`, no escribirlo (`missing`), colgarse (`hang`), editar archivos del worktree (`edit`) o salir con un código (`exit`). Con una lista de acciones, cada invocación usa la siguiente y la última se repite. Formato completo en la cabecera del archivo.
+- **`fakes/gh.mjs`**: answers from `gh-state.json` (`issues`, `user`) and records every call in `calls`. An unknown subcommand fails with `fake gh: comando no soportado`: extend it when a ticket needs a new one.
+- **`fakes/claude.mjs`**: follows the script per agent (`--agent`). Each action can write `<artifact>.json` with a `verdict` into `FACTORY_RUN_DIR`, skip writing it (`missing`), hang (`hang`), edit files in the worktree (`edit`) or exit with a code (`exit`). With a list of actions, each invocation takes the next one and the last one repeats. Full format in the file's header.

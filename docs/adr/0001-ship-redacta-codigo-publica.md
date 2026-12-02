@@ -1,24 +1,24 @@
-# 0001. Ship: el agente redacta, el código publica
+# 0001. Ship: the agent drafts, the code publishes
 
-Fecha: 2026-12-02. Estado: aceptada.
+Date: 2026-12-02. Status: accepted.
 
-## Contexto
+## Context
 
-El paso `ship` cierra el pipeline: commit, push y apertura de la PR con la plantilla y las menciones. El diseño inicial lo hacía todo un agente, por decisión del usuario, para que la PR se escribiera con criterio.
+The `ship` step closes the pipeline: commit, push and opening the PR with the template and mentions. The initial design had an agent do all of it, at the user's request, so that the PR would be written with judgement.
 
-Un agente que ejecuta git y `gh` puede equivocarse de rama, subir archivos que no tocan, olvidar `Closes #N` o crear PR duplicadas. Esos errores tienen efectos fuera de la máquina y son difíciles de deshacer.
+An agent running git and `gh` can pick the wrong branch, push files that should not be there, forget `Closes #N` or open duplicate PRs. Those mistakes have effects outside the machine and are hard to undo.
 
-## Decisión
+## Decision
 
-El agente `ship` solo redacta: escribe `title` y `body` en `ship.json` a partir de la plantilla, `plan.md` y el diff. El código del pipeline hace el commit, el push (`--force-with-lease` en reintentos) y `gh pr create` (o actualiza la PR existente).
+The `ship` agent only drafts: it writes `title` and `body` into `ship.json` from the template, `plan.md` and the diff. The pipeline code does the commit, the push (`--force-with-lease` on retries) and `gh pr create` (or updates the existing PR).
 
-## Alternativas descartadas
+## Alternatives considered
 
-- **Agente completo:** máxima flexibilidad, pero los efectos sobre GitHub dejan de ser deterministas y verificables.
-- **Todo en código, sin agente:** la PR perdería el resumen con criterio de lo cambiado y por qué.
+- **Agent does everything:** maximum flexibility, but the effects on GitHub stop being deterministic and verifiable.
+- **Everything in code, no agent:** the PR would lose a judged summary of what changed and why.
 
-## Consecuencias
+## Consequences
 
-- El nombre del agente se mantiene (`ship`).
-- `pr.js` asume commit, push y apertura de PR.
-- Las menciones y `Closes #N` los puede validar el código antes de publicar.
+- The agent keeps its name (`ship`).
+- `pr.js` takes on commit, push and opening the PR.
+- The code can validate mentions and `Closes #N` before publishing.

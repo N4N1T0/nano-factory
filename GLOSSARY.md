@@ -1,44 +1,44 @@
-# Glosario
+# Glossary
 
 ## Pipeline
 
-**Pipeline**: secuencia ordenada de pasos que lleva un issue desde `factory-ready` hasta una PR.
+**Pipeline**: the ordered sequence of steps that takes an issue from `factory-ready` to a PR.
 
-**Paso**: unidad del pipeline con nombre propio. Es de tipo `agent` o `command`.
-_Evitar_: etapa, fase.
+**Step**: a named unit of the pipeline. Either an `agent` step or a `command` step.
+_Avoid_: stage, phase.
 
-**Paso agent**: paso que delega el juicio en un agente de IA.
+**Agent step**: a step that hands judgement to an AI agent.
 
-**Paso command**: paso que ejecuta comandos de shell y pasa o falla según su código de salida.
-_Evitar_: paso run.
+**Command step**: a step that runs shell commands and passes or fails on their exit code.
+_Avoid_: run step.
 
-**Setup**: comandos que preparan el worktree antes del primer paso. No es un paso.
+**Setup**: commands that prepare the worktree before the first step. Not a step.
 
-**Agente**: definición de un asistente de IA en la carpeta del harness. Varios pasos pueden usar el mismo agente.
+**Agent**: the definition of an AI assistant in the harness's folder. Several steps may use the same agent.
 
-**Harness**: CLI que ejecuta agentes (claude, codex, custom).
+**Harness**: the CLI that runs agents (claude, codex, custom).
 
-**Veredicto**: resultado que un paso agent declara: `pass`, `fail` o `needs_info`.
+**Verdict**: the outcome an agent step declares: `pass`, `fail` or `needs_info`.
 
-**Vuelta**: regreso a un paso anterior por `on_fail`. Se cuentan por issue, no por paso.
-_Evitar_: iteración, reintento.
+**Loop-back**: a return to an earlier step through `on_fail`. Counted per issue, not per step.
+_Avoid_: iteration, retry.
 
-## Ejecución
+## Execution
 
-**Claim**: paso de `factory-ready` a `factory-in-progress` que marca un issue como tomado por la factory.
+**Claim**: the move from `factory-ready` to `factory-in-progress` that marks an issue as taken by the factory.
 
-**Issue huérfano**: issue en `factory-in-progress` cuya ejecución ya no está viva.
+**Orphaned issue**: an issue in `factory-in-progress` whose execution is no longer alive.
 
-**Ejecución**: un intento completo del pipeline sobre un issue, desde el claim hasta un label final. Un `--force` inicia una ejecución nueva.
-_Evitar_: run.
+**Execution**: one complete attempt of the pipeline on an issue, from the claim to a final label. A `--force` starts a new execution.
+_Avoid_: run.
 
-**Artefacto**: archivo que produce un paso dentro del directorio de la ejecución.
+**Artefact**: a file a step produces inside the execution directory.
 
-**Reintento**: ejecución nueva sobre un issue que ya tuvo una, empezando desde cero.
+**Retry**: a new execution on an issue that already had one, starting from scratch.
 
-## Revisión
+## Review
 
-**Review (paso)**: paso agent que compara el diff con el plan y el issue.
+**Review (step)**: the agent step that compares the diff with the plan and the issue.
 
-**PR en revisión**: estado del issue con PR abierta esperando a un humano (label `factory-review`).
-_Evitar_: review, a secas.
+**PR under review**: the state of an issue whose PR is open and waiting for a human (label `factory-review`).
+_Avoid_: review, on its own.

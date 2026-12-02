@@ -4,6 +4,7 @@
 import { loadConfig } from '../src/config.js';
 import { dryRun } from '../src/dry.js';
 import { labelsCommand } from '../src/labels.js';
+import { runManual } from '../src/run.js';
 
 const USAGE = `Uso:
   factory init [--harness claude] [--repo owner/repo] [--agents DIR] [--skills DIR] [--force]
@@ -66,8 +67,14 @@ function main(argv) {
     if (flags.has('dry-run')) {
       return dryRun(config, number, { cwd }) ? 0 : 1;
     }
-    console.error('La ejecución de issues aún no está implementada; usa --dry-run.');
-    return 1;
+    try {
+      runManual(config, number, { force: flags.has('force') });
+      console.log(`Factory del issue #${number} completada.`);
+      return 0;
+    } catch (err) {
+      console.error(process.env.FACTORY_DEBUG ? err.stack : err.message);
+      return 1;
+    }
   }
 
   console.error(`Comando desconocido: ${command}\n\n${USAGE}`);

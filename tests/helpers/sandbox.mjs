@@ -135,13 +135,14 @@ export function sandbox(
     origin,
     env,
     git: (...args) => git(repoDir, ...args),
-    /** Lanza `factory <args>` en el repo. Devuelve { code, stdout, stderr }. */
-    run(args, { timeout = 60_000 } = {}) {
+    /** Lanza `factory <args>` en el repo. `input` es el stdin (respuestas de un asistente). Devuelve { code, stdout, stderr }. */
+    run(args, { timeout = 60_000, input = '' } = {}) {
       const r = spawnSync(process.execPath, [BIN, ...args], {
         cwd: repoDir,
         env,
         encoding: 'utf8',
         timeout,
+        input,
       });
       if (r.error) throw r.error;
       return { code: r.status, stdout: r.stdout, stderr: r.stderr };

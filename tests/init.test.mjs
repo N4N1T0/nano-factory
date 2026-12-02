@@ -1,0 +1,234 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { parse } from 'yaml';
+import { sandbox } from './helpers/sandbox.mjs';
+
+const BASE = { config: null, issues: {} };
+
+function lee(sb, ruta) {
+  return readFileSync(join(sb.repo, ruta), 'utf8');
+}
+
+function pasos(cfg) {
+  return cfg.pipeline.steps;
+}
+
+test('factory init por banderas crea la configuración completa', (t) => {
+  const sb = sandbox(t, BASE);
+  const r = sb.run([
+    'init',
+    '--harness',
+    'claude',
+    '--repo',
+    'acme/widgets',
+    '--setup',
+    'npm ci',
+    '--gates',
+    'npm test, npm run lint',
+  ]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /factory init listo/);
+
+  const cfg = parse(lee(sb, 'factory.yaml'));
+  assert.equal(cfg.repo, 'acme/widgets');
+  assert.equal(cfg.harness, 'claude');
+  assert.deepEqual(cfg.pipeline.setup, ['npm ci']);
+  const gates = pasos(cfg).find((s) => s.name === 'gates');
+  assert.deepEqual(gates.command, ['npm test', 'npm run lint']);
+  assert.equal(gates.on_fail, 'implement');
+  const ship = pasos(cfg).find((s) => s.name === 'ship');
+  assert.equal(ship.pr, true);
+  assert.equal(ship.agent, 'ship');
+
+  assert.match(lee(sb, '.claude/agents/triage.md'), /name: triage/);
+  assert.match(lee(sb, '.claude/agents/review.md'), /tools: Read, Glob, Grep/);
+
+  const plantilla = lee(sb, '.factory/pr-template.md');
+  assert.match(plantilla, /Closes #<N>/);
+
+  const gitignore = lee(sb, '.gitignore');
+  assert.match(gitignore, /\.factory\/\*/);
+  assert.match(gitignore, /!\.factory\/pr-template\.md/);
+
+  const labels = sb.ghState().labels.map((l) => l.name);
+  assert.ok(labels.includes('factory-ready'));
+  assert.ok(labels.includes('factory-in-progress'));
+  assert.ok(labels.includes('factory-needs-info'));
+  assert.ok(labels.includes('factory-review'));
+  assert.ok(labels.includes('factory-failed'));
+});
+
+test('factory init interactivo lee respuestas del stdin', (t) => {
+  const sb = sandbox(t, BASE);
+  const input = 'claude\nacme/widgets\nnpm ci\nnpm test, npm run lint\n';
+  const r = sb.run(['init'], { input });
+  assert.equal(r.code, 0, r.stderr);
+  const cfg = parse(lee(sb, 'factory.yaml'));
+  assert.equal(cfg.repo, 'acme/widgets');
+  assert.equal(cfg.harness, 'claude');
+  assert.deepEqual(cfg.pipeline.setup, ['npm ci']);
+});
+
+test('factory init --agents rechaza una carpeta distinta de la del harness', (t) => {
+  const sb = sandbox(t, BASE);
+  const r = sb.run([
+    'init',
+    '--harness',
+    'claude',
+    '--repo',
+    'acme/widgets',
+    '--setup',
+    'npm ci',
+    '--gates',
+    'npm test',
+    '--agents',
+    'agentes/mi-factory',
+  ]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /--agents solo admite \.claude\/agents/);
+  assert.equal(existsSync(join(sb.repo, 'factory.yaml')), false);
+});
+
+test('sin setup ni gates el factory.yaml generado es válido para factory', (t) => {
+  const sb = sandbox(t, BASE);
+  const r = sb.run([
+    'init',
+    '--harness',
+    'claude',
+    '--repo',
+    'acme/widgets',
+    '--setup',
+    '',
+    '--gates',
+    '',
+  ]);
+  assert.equal(r.code, 0, r.stderr);
+  const cfg = parse(lee(sb, 'factory.yaml'));
+  assert.equal(cfg.pipeline.setup, undefined);
+  assert.ok(!cfg.pipeline.steps.some((s) => s.name === 'gates'));
+  assert.equal(sb.run(['labels', '--dry-run']).code, 0);
+});
+
+test('factory init sin --force falla si ya existe factory.yaml', (t) => {
+  const sb = sandbox(t, { config: { repo: 'acme/widgets' }, issues: {} });
+  const r = sb.run(['init']);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /Ya existe factory\.yaml/);
+  assert.deepEqual(sb.ghWrites(), [], 'no toca GitHub sin escribir configuración');
+});
+
+test('factory init --force sobrescribe configuración existente', (t) => {
+  const sb = sandbox(t, { config: { repo: 'viejo/repo' }, issues: {} });
+  const r = sb.run([
+    'init',
+    '--force',
+    '--harness',
+    'claude',
+    '--repo',
+    'acme/widgets',
+    '--setup',
+    'npm ci',
+    '--gates',
+    'npm test',
+  ]);
+  assert.equal(r.code, 0, r.stderr);
+  const cfg = parse(lee(sb, 'factory.yaml'));
+  assert.equal(cfg.repo, 'acme/widgets');
+});
+
+test('factory init rechaza repo inválido', (t) => {
+  const sb = sandbox(t, BASE);
+  const r = sb.run(['init', '--harness', 'claude', '--repo', 'no-valido']);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /Repo inválido/);
+});
+
+test('settings.json permite los gates y deniega push, commit y gh', (t) => {
+  const sb = sandbox(t, BASE);
+  const r = sb.run([
+    'init',
+    '--harness',
+    'claude',
+    '--repo',
+    'acme/widgets',
+    '--setup',
+    'npm ci',
+    '--gates',
+    'npm test',
+  ]);
+  assert.equal(r.code, 0, r.stderr);
+  const { permissions } = JSON.parse(lee(sb, '.claude/settings.json'));
+  assert.ok(permissions.allow.includes('Bash(npm test:*)'));
+  assert.ok(permissions.deny.includes('Bash(git push:*)'));
+  assert.ok(permissions.deny.includes('Bash(gh:*)'));
+});
+
+test('factory init rechaza codex y custom: solo claude está verificado', (t) => {
+  const sb = sandbox(t, BASE);
+  const r = sb.run([
+    'init',
+    '--harness',
+    'codex',
+    '--repo',
+    'acme/widgets',
+    '--setup',
+    '',
+    '--gates',
+    '',
+  ]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /Solo claude está verificado/);
+  assert.equal(existsSync(join(sb.repo, 'factory.yaml')), false);
+});
+
+test('sin --force no sobrescribe agentes, plantilla ni settings ya existentes', (t) => {
+  const sb = sandbox(t, {
+    config: null,
+    issues: {},
+    files: {
+      '.claude/agents/triage.md': 'MIO\n',
+      '.factory/pr-template.md': 'MI PLANTILLA\n',
+    },
+  });
+  const r = sb.run([
+    'init',
+    '--harness',
+    'claude',
+    '--repo',
+    'acme/widgets',
+    '--setup',
+    '',
+    '--gates',
+    '',
+  ]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(lee(sb, '.claude/agents/triage.md'), 'MIO\n');
+  assert.equal(lee(sb, '.factory/pr-template.md'), 'MI PLANTILLA\n');
+  assert.match(r.stdout, /no se han tocado/);
+  assert.match(r.stdout, /\.claude\/agents\/triage\.md/);
+});
+
+test('--skills DIR copia las skills a .claude/skills', (t) => {
+  const sb = sandbox(t, {
+    config: null,
+    issues: {},
+    files: { 'mis-skills/demo/SKILL.md': 'skill demo\n' },
+  });
+  const r = sb.run([
+    'init',
+    '--harness',
+    'claude',
+    '--repo',
+    'acme/widgets',
+    '--setup',
+    '',
+    '--gates',
+    '',
+    '--skills',
+    'mis-skills',
+  ]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(lee(sb, '.claude/skills/demo/SKILL.md'), 'skill demo\n');
+});

@@ -1,0 +1,66 @@
+#!/usr/bin/env node
+// CLI de nano-factory.
+
+import { loadConfig } from '../src/config.js';
+import { dryRun } from '../src/dry.js';
+
+const USAGE = `Uso:
+  factory init [--harness claude] [--repo owner/repo] [--agents DIR] [--skills DIR] [--force]
+  factory start | stop | run
+  factory <número> [--force]
+  factory <número> --dry-run
+  factory labels [--dry-run]
+  factory help`;
+
+const NOT_YET = new Set(['init', 'start', 'stop', 'run', 'labels']);
+
+function parseArgs(argv) {
+  const flags = new Set();
+  const positional = [];
+  for (const a of argv) {
+    if (a.startsWith('--')) flags.add(a.slice(2));
+    else positional.push(a);
+  }
+  return { command: positional[0], rest: positional.slice(1), flags };
+}
+
+function main(argv) {
+  const { command, rest, flags } = parseArgs(argv);
+
+  if (!command || command === 'help' || flags.has('help')) {
+    console.log(USAGE);
+    return command || flags.has('help') ? 0 : 1;
+  }
+
+  if (NOT_YET.has(command)) {
+    console.error(`\`factory ${command}\` aún no está implementado.`);
+    return 1;
+  }
+
+  if (/^\d+$/.test(command)) {
+    const number = Number(command);
+    const unknown = [...flags].filter((f) => !['dry-run', 'force'].includes(f));
+    if (unknown.length || rest.length) {
+      console.error(`Argumentos no válidos: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`);
+      return 1;
+    }
+    const cwd = process.cwd();
+    const config = loadConfig(cwd);
+    if (flags.has('dry-run')) {
+      dryRun(config, number, { cwd });
+      return 0;
+    }
+    console.error('La ejecución de issues aún no está implementada; usa --dry-run.');
+    return 1;
+  }
+
+  console.error(`Comando desconocido: ${command}\n\n${USAGE}`);
+  return 1;
+}
+
+try {
+  process.exitCode = main(process.argv.slice(2));
+} catch (err) {
+  console.error(process.env.FACTORY_DEBUG ? err.stack : err.message);
+  process.exitCode = 1;
+}

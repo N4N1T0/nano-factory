@@ -1,64 +1,64 @@
 # nano-factory
 
-Paquete npm mínimo que convierte issues de GitHub en pull requests. Se instala en un repositorio y corre en segundo plano como daemon: cada 60 segundos busca issues con el label `factory-ready` y ejecuta sobre cada uno un pipeline determinista de pasos. Los pasos que requieren juicio los hacen agentes de IA que tú defines, dentro del harness que uses (por ejemplo Claude Code).
+A minimal npm package that turns GitHub issues into pull requests. You install it in a repository and it runs in the background as a daemon: every 60 seconds it looks for issues labelled `factory-ready` and runs a deterministic pipeline of steps on each one. Steps that need judgement are carried out by AI agents you define, inside whichever harness you use (for example Claude Code).
 
-> **Estado:** fase de diseño, sin código. El diseño completo está en [`docs/handoff-diseno.md`](docs/handoff-diseno.md) y el vocabulario en [`GLOSSARY.md`](GLOSSARY.md).
+> **Status:** early development. Only `factory <number> --dry-run` works so far; the rest is being built ticket by ticket (#1). The full design is in [`docs/handoff-diseno.md`](docs/handoff-diseno.md) and the vocabulary in [`GLOSSARY.md`](GLOSSARY.md). The CLI's messages are in Spanish.
 
-## Cómo funciona
+## How it works
 
 ```
 factory-ready
-   │  claim: quita ready y añade factory-in-progress
+   │  claim: remove ready and add factory-in-progress
    ▼
-factory-in-progress ──► worktree en .factory/work/issue-N (rama factory/issue-N)
-   │                       + setup (p. ej. npm ci)
-   ├─ triage ── needs_info ──► comentario + factory-needs-info (fin)
+factory-in-progress ──► worktree in .factory/work/issue-N (branch factory/issue-N)
+   │                       + setup (e.g. npm ci)
+   ├─ triage ── needs_info ──► comment + factory-needs-info (end)
    ├─ research ──► plan.md
    ├─ implement ◄────────────┐ on_fail
    ├─ review ─── fail ───────┤
    ├─ gates (command) ─ fail ┤
-   └─ ship (agente redacta) ──► commit, push, PR (código)
+   └─ ship (agent drafts) ──► commit, push, PR (code)
    ▼
-factory-review (éxito)  |  factory-failed (error, con comentario y log)
+factory-review (success)  |  factory-failed (error, with comment and log)
 ```
 
-- **Estado en labels de GitHub.** Sin base de datos.
-- **GitHub vía `gh`.** Sin tokens propios: hereda `gh auth login` o `GH_TOKEN`.
-- **Un worktree por issue**, creado desde `origin/<base>`, con `setup` para instalar dependencias.
-- **Pasos `agent` o `command`**, con `on_fail` para volver a un paso anterior. Máximo 3 vueltas por issue (`max_iterations`); después, `factory-failed`.
-- **needs-info:** cuando el autor responde, vuelve a poner `factory-ready` a mano.
-- **Salida en vivo** con prefijo `#N [paso]`.
+- **State lives in GitHub labels.** No database.
+- **GitHub via `gh`.** No tokens of its own: it inherits `gh auth login` or `GH_TOKEN`.
+- **One worktree per issue**, created from `origin/<base>`, with `setup` to install dependencies.
+- **`agent` or `command` steps**, with `on_fail` to go back to an earlier step. At most 3 loop-backs per issue (`max_iterations`); after that, `factory-failed`.
+- **needs-info:** once the author replies, put `factory-ready` back by hand.
+- **Live output** prefixed with `#N [step]`.
 
-## Requisitos
+## Requirements
 
 - Node.js >= 20
-- [`gh`](https://cli.github.com/) autenticado con permiso de push en el repo
-- Un harness de agentes: `claude` (soportado), `codex` o un comando propio (sin verificar)
+- [`gh`](https://cli.github.com/), authenticated with push permission on the repo
+- An agent harness: `claude` (supported), `codex` or a custom command (unverified)
 
-## Uso
+## Usage
 
 ```bash
-factory init                # wizard: harness, repo, gates; copia agentes, plantilla de PR y crea labels
-git add factory.yaml .gitignore .factory/pr-template.md .claude/ && git commit   # deben estar en la rama base
-factory start               # preflight + daemon en segundo plano
+factory init                # wizard: harness, repo, gates; copies agents and PR template, creates labels
+git add factory.yaml .gitignore .factory/pr-template.md .claude/ && git commit   # must be on the base branch
+factory start               # preflight + background daemon
 factory stop
 ```
 
-| Comando | Qué hace |
+| Command | What it does |
 | --- | --- |
-| `factory init [--harness claude] [--repo owner/repo] [--agents DIR] [--skills DIR] [--force]` | Configura el repo. |
-| `factory start` / `factory stop` | Arranca (tras preflight) o detiene el daemon. PID en `.factory/factory.pid`, log en `.factory/factory.log`. |
-| `factory run` | Daemon en primer plano. |
-| `factory <número> [--force]` | Ejecuta un issue a mano. `--force` reintenta uno atascado en in-progress y empieza desde una rama limpia. |
-| `factory <número> --dry-run` | Muestra plan, plantilla, menciones y preflight sin cambiar nada. |
-| `factory labels [--dry-run]` | Crea los labels que falten. |
+| `factory init [--harness claude] [--repo owner/repo] [--agents DIR] [--skills DIR] [--force]` | Sets up the repo. |
+| `factory start` / `factory stop` | Starts (after the preflight) or stops the daemon. PID in `.factory/factory.pid`, log in `.factory/factory.log`. |
+| `factory run` | Daemon in the foreground. |
+| `factory <number> [--force]` | Runs one issue by hand. `--force` retries one stuck in in-progress, starting from a clean branch. |
+| `factory <number> --dry-run` | Shows the plan, template, mentions and preflight without changing anything. |
+| `factory labels [--dry-run]` | Creates any missing labels. |
 
-## Configuración
+## Configuration
 
-`factory.yaml` en la raíz del repo:
+`factory.yaml` at the root of the repo:
 
 ```yaml
-repo: owner/mi-repo
+repo: owner/my-repo
 base: main
 poll_seconds: 60
 harness: claude
@@ -77,25 +77,34 @@ pipeline:
 pr:
   template: .factory/pr-template.md
   draft: false
-  reviewers: ["@claude", "@copilot"]   # o auto, o none
+  reviewers: ["@claude", "@copilot"]   # or auto, or none
 ```
 
-Las menciones van entre comillas: en YAML un valor sin comillas no puede empezar por `@`. Los agentes se definen como archivos en la carpeta del harness (p. ej. `.claude/agents/`); el YAML solo mapea pasos a agentes. Ejemplo completo en la sección 6 del [diseño](docs/handoff-diseno.md).
+Mentions are quoted: in YAML an unquoted value cannot start with `@`. Agents are defined as files in the harness's folder (e.g. `.claude/agents/`); the YAML only maps steps to agents. Full example in section 6 of the [design](docs/handoff-diseno.md).
 
 ## Labels
 
-| Label | Significado |
+| Label | Meaning |
 | --- | --- |
-| `factory-ready` | Listo para procesar. |
-| `factory-in-progress` | En curso. |
-| `factory-needs-info` | Triage pidió más información. |
-| `factory-review` | PR abierta, pendiente de revisión humana. |
-| `factory-failed` | Error; ver comentario y log. |
+| `factory-ready` | Ready to be processed. |
+| `factory-in-progress` | In progress. |
+| `factory-needs-info` | Triage asked for more information. |
+| `factory-review` | PR open, awaiting human review. |
+| `factory-failed` | Error; see the comment and log. |
 
-## Seguridad y limitaciones
+## Development
 
-- Solo cuenta un `factory-ready` puesto por alguien con permiso de escritura. Aun así, el texto del issue llega al agente.
-- Si el daemon cae, al arrancar pasa los issues huérfanos a `factory-failed`. Reintenta con `factory <número> --force`.
-- Un issue a la vez. Los comentarios en la PR no se procesan: tras `factory-review`, itera a mano.
+```bash
+npm install
+npm test
+```
 
-Lista completa de riesgos y pendientes en las secciones 13 y 14 del [diseño](docs/handoff-diseno.md).
+The tests drive the `factory` binary as a subprocess with fake `gh` and `claude` and a local bare `origin`. See [`tests/README.md`](tests/README.md).
+
+## Security and limitations
+
+- Only a `factory-ready` added by someone with write permission counts. Even so, the issue text reaches the agent.
+- If the daemon dies, on start-up it moves orphaned issues to `factory-failed`. Retry with `factory <number> --force`.
+- One issue at a time. PR comments are not processed: after `factory-review`, iterate by hand.
+
+Full list of risks and open work in sections 13 and 14 of the [design](docs/handoff-diseno.md).

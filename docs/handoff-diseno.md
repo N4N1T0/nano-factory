@@ -1,95 +1,96 @@
-# Software Factory: handoff de diseño
+# Software Factory: design handoff
 
-Resumen de la conversación para que otro agente de IA pueda continuar el trabajo sin releerla. Fecha de referencia: 2 de diciembre de 2026. Idioma del proyecto: español.
+Summary of the design conversations, so another AI agent can carry on without rereading them. Reference date: 2 December 2026. Documentation is in British English; code, comments and CLI messages are in Spanish.
 
-## 1. Objetivo
+## 1. Goal
 
-Un paquete npm mínimo y minimalista que se instala en un repositorio de GitHub y se ejecuta en segundo plano como daemon. Cada 60 segundos busca issues con el label `factory-ready` y, para cada uno, ejecuta un pipeline determinista de pasos. Lo que varía entre proyectos se configura en un YAML. Los pasos que requieren juicio los hacen agentes de IA definidos por el usuario, dentro del harness que use (por ejemplo Claude Code).
+A minimal npm package that is installed in a GitHub repository and runs in the background as a daemon. Every 60 seconds it looks for issues labelled `factory-ready` and runs a deterministic pipeline of steps on each one. What varies between projects is configured in a YAML file. Steps that need judgement are carried out by AI agents defined by the user, inside whichever harness they use (for example Claude Code).
 
-## 2. Decisiones ya tomadas
+## 2. Decisions already taken
 
-| Tema | Decisión |
+| Topic | Decision |
 | --- | --- |
-| Forma del paquete | CLI con comandos `init`, `start`, `stop`, `run`, `labels`, y `factory <número>` para ejecutar un issue a mano. |
-| Daemon | Proceso en segundo plano lanzado con `spawn` + `detached`, PID en `.factory/factory.pid`, log en `.factory/factory.log`. Loop con `setInterval` y flag `busy` para no solapar ticks; procesa un issue por vez. |
-| GitHub | Se usa el CLI `gh`, sin tokens propios. Hereda `gh auth login` o `GH_TOKEN`. |
-| Estado | Máquina de estados con labels de GitHub. Sin base de datos. |
-| Agentes | Se definen como archivos en la carpeta de agentes del harness (p. ej. `.claude/agents/`). Su configuración va en su frontmatter. El YAML solo mapea pasos a agentes. El comando que lanza cada agente lo genera el adaptador del harness; `factory.yaml` no tiene bloque `agents:`. |
-| Pasos | Cada paso es `agent` (IA) o `command` (comandos de shell). Pueden tener `on_fail` para volver a un paso anterior. |
-| Worktrees | Cada issue trabaja en un `git worktree` creado desde `origin/<base>`. Por eso los agentes, la plantilla de PR y `factory.yaml` deben estar commiteados en la rama base. Si la rama `factory/issue-N` o su worktree ya existen (reintento con `--force`), se borran y se empieza limpio. |
-| Setup | `pipeline.setup` (lista de comandos, p. ej. `["npm ci"]`) se ejecuta en el worktree recién creado, antes del primer paso. Si falla, el issue termina en `factory-failed`. |
-| Ejecuciones | Cada ejecución de un issue tiene su propio directorio `.factory/work/executions/<N>/<timestamp>/`. Las vueltas de `on_fail` sobrescriben los artefactos: solo queda el último. |
-| max_iterations | Al agotarlo, el issue termina en `factory-failed` con un comentario que incluye el último `review.json` o `<paso>.log`. El worktree se conserva para depurar hasta el siguiente `--force`. |
-| needs-info | No hay vuelta automática. Cuando el autor responde, un humano vuelve a poner `factory-ready`. Triage relee el issue con sus comentarios. |
-| Permisos | Solo la lista allow/deny de `.claude/settings.json` generada por `init`. Nunca `--dangerously-skip-permissions`. |
-| Salida | Streaming en vivo con prefijo `#N [paso]`. Para Claude se usa `--output-format stream-json` y un formateador que convierte los eventos en texto. |
-| Ship | Reparto: el agente `ship` solo redacta título y cuerpo de la PR (con la plantilla) en `ship.json`; el código hace commit, push y `gh pr create`. Sustituye la decisión anterior de que el agente hiciera todo. |
-| Recuperación | Al arrancar, el daemon pasa a `factory-failed` (con comentario) los issues en `factory-in-progress` sin lock vivo. Nunca los devuelve a `ready`, para evitar bucles. |
-| Labels al arrancar | El daemon llama a `ensureLabels` al arrancar. La comparación de labels ignora mayúsculas. |
-| Concurrencia | v1 procesa un issue a la vez. No hay opción `concurrency`. |
-| Artefactos | El artefacto de un paso es siempre `<paso>.json`. Los nombres de paso deben ser únicos (validación en config). Sin campo `artifact`. |
-| Limpieza | En éxito se borra el worktree local; la rama queda en el remoto y el directorio de ejecución se conserva. En fallo se conserva el worktree. |
-| .gitignore | `init` añade `.factory/*` y `!.factory/pr-template.md`. |
-| Comentarios en la PR | Fuera de v1. Tras `factory-review`, el humano itera a mano. |
-| Plataformas | Windows, macOS y Linux. Los agentes se lanzan con `spawn` sin shell: `command()` devuelve `{ cmd, args }` y Node lee el prompt (argumento o stdin). Los pasos `command` y `setup` usan la shell del sistema. |
-| Timeout | `pipeline.step_timeout_minutes` (30 por defecto), sobrescribible por paso con `timeout_minutes`. Al agotarse se mata el proceso y el paso cuenta como `fail`. |
-| Fallo sin on_fail | Un paso que falla sin `on_fail` (o sin `<paso>.json`) termina en `factory-failed`. `needs_info` solo vale en triage; en otro paso equivale a `fail`. |
-| PR ya abierta | El claim rechaza con comentario un issue con PR abierta de `factory/issue-N`. Con `--force` se hace `push --force-with-lease` y se actualiza esa PR en vez de crear otra. |
-| Base fresca | `git fetch origin <base>` antes de crear cada worktree. |
-| Review no edita | Agente con `tools:` de solo lectura (sin verificar) y, tras el paso, el pipeline compara `git status`: si cambió, el paso falla. |
-| Quién marca ready | Antes del claim, el daemon comprueba que el actor del último evento `labeled` con `factory-ready` tiene permiso de escritura. Si no, quita el label y comenta. |
-| Menciones en PR | Configurables en `pr.reviewers`: lista explícita, `auto` (detecta bots en `.github/workflows`) o `none`. Se validan con el formato `@usuario`. |
-| No usar review de GitHub Actions | El usuario no quiere un workflow de revisión en Actions. La revisión la hace el paso `review` del agente y, opcionalmente, un bot mencionado en la PR. |
-| Dry-run | Diseñado, sin implementar. No toca labels, ni worktree, ni ejecuta agentes. Muestra el plan, la plantilla, las menciones con su origen, el bloque de contexto de ship y ejecuta las comprobaciones. |
+| Package shape | CLI with the commands `init`, `start`, `stop`, `run`, `labels`, and `factory <number>` to run an issue by hand. |
+| Daemon | Background process launched with `spawn` + `detached`, PID in `.factory/factory.pid`, log in `.factory/factory.log`. Loop with `setInterval` and a `busy` flag so ticks never overlap; one issue at a time. |
+| GitHub | Uses the `gh` CLI, with no tokens of its own. Inherits `gh auth login` or `GH_TOKEN`. |
+| State | A state machine made of GitHub labels. No database. |
+| Agents | Defined as files in the harness's agents folder (e.g. `.claude/agents/`). Their configuration lives in their frontmatter. The YAML only maps steps to agents. The command that launches each agent is generated by the harness adapter; `factory.yaml` has no `agents:` block. |
+| Steps | Each step is either `agent` (AI) or `command` (shell commands). They may have `on_fail` to go back to an earlier step. |
+| Worktrees | Each issue works in a `git worktree` created from `origin/<base>`. That is why the agents, the PR template and `factory.yaml` must be committed on the base branch. If the `factory/issue-N` branch or its worktree already exist (retry with `--force`), they are deleted and the run starts clean. |
+| Setup | `pipeline.setup` (a list of commands, e.g. `["npm ci"]`) runs in the freshly created worktree, before the first step. If it fails, the issue ends in `factory-failed`. |
+| Executions | Each execution of an issue has its own directory `.factory/work/executions/<N>/<timestamp>/`. `on_fail` loop-backs overwrite the artefacts: only the latest is kept. |
+| max_iterations | Once exhausted, the issue ends in `factory-failed` with a comment that includes the latest `review.json` or `<step>.log`. The worktree is kept for debugging until the next `--force`. |
+| needs-info | No automatic way back. When the author replies, a human puts `factory-ready` back. Triage rereads the issue with its comments. |
+| Permissions | Only the allow/deny list in `.claude/settings.json` generated by `init`. Never `--dangerously-skip-permissions`. |
+| Output | Live streaming prefixed with `#N [step]`. For Claude, `--output-format stream-json` is used with a formatter that turns the events into text. |
+| Ship | Split: the `ship` agent only drafts the PR title and body (using the template) into `ship.json`; the code does the commit, push and `gh pr create`. Replaces the earlier decision that the agent did everything. See [ADR 0001](adr/0001-ship-redacta-codigo-publica.md). |
+| Recovery | On start-up, the daemon moves issues in `factory-in-progress` without a live lock to `factory-failed` (with a comment). It never returns them to `ready`, to avoid loops. |
+| Labels on start-up | The daemon calls `ensureLabels` on start-up. Label comparison is case-insensitive. |
+| Concurrency | v1 processes one issue at a time. There is no `concurrency` option. |
+| Artefacts | A step's artefact is always `<step>.json`. Step names must be unique (validated in config). No `artifact` field. |
+| Clean-up | On success the local worktree is deleted; the branch stays on the remote and the execution directory is kept. On failure the worktree is kept. |
+| .gitignore | `init` adds `.factory/*` and `!.factory/pr-template.md`. |
+| PR comments | Out of scope for v1. After `factory-review`, the human iterates by hand. |
+| Platforms | Windows, macOS and Linux. Agents are launched with `spawn` without a shell: `command()` returns `{ cmd, args }` and Node reads the prompt (argument or stdin). `command` steps and `setup` use the system shell. |
+| External binaries | `gh`, `claude`, etc. are looked up on the `PATH`. `FACTORY_<NAME>_BIN` overrides one; if it points to a `.js`/`.mjs`/`.cjs` script it is run with Node. This is how the tests inject their fakes on every platform. |
+| Timeout | `pipeline.step_timeout_minutes` (30 by default), overridable per step with `timeout_minutes`. When it runs out the process is killed and the step counts as `fail`. |
+| Failure without on_fail | A step that fails without `on_fail` (or without `<step>.json`) ends in `factory-failed`. `needs_info` is only valid in triage; in any other step it counts as `fail`. |
+| PR already open | The claim rejects, with a comment, an issue that already has an open PR from `factory/issue-N`. With `--force`, the code runs `push --force-with-lease` and updates that PR instead of opening another. |
+| Fresh base | `git fetch origin <base>` before creating each worktree. |
+| Review does not edit | Agent with read-only `tools:` (unverified) and, after the step, the pipeline compares `git status`: if it changed, the step fails. |
+| Who marks ready | Before the claim, the daemon checks that the actor of the latest `labeled` event for `factory-ready` has write permission. If not, it removes the label and comments. |
+| PR mentions | Configurable in `pr.reviewers`: an explicit list, `auto` (detects bots in `.github/workflows`) or `none`. Validated against the `@user` format. |
+| No GitHub Actions review | The user does not want a review workflow in Actions. Review is done by the agent's `review` step and, optionally, by a bot mentioned in the PR. |
+| Dry-run | Implemented (#2): shows the issue, the plan and the template without changing anything. Mentions with their source, the ship context block and the preflight arrive with #3. Never touches labels or worktrees, and never runs agents. |
 
-## 3. Ciclo de vida de un issue
+## 3. Issue lifecycle
 
 ```
 factory-ready
-   │  comprueba que quien puso el label tiene permiso de escritura
-   │  claim: quita ready (si existe) y añade factory-in-progress
+   │  check that whoever added the label has write permission
+   │  claim: remove ready (if present) and add factory-in-progress
    ▼
-factory-in-progress ──► worktree en .factory/work/issue-N (rama factory/issue-N)
-   │                       + setup (p. ej. npm ci)
-   ├─ triage ── needs_info ──► comentario + factory-needs-info (fin; un humano vuelve a poner ready)
+factory-in-progress ──► worktree in .factory/work/issue-N (branch factory/issue-N)
+   │                       + setup (e.g. npm ci)
+   ├─ triage ── needs_info ──► comment + factory-needs-info (end; a human puts ready back)
    ├─ research ──► plan.md
-   ├─ implement ◄────────────┐ on_fail (máx. max_iterations, luego failed)
+   ├─ implement ◄────────────┐ on_fail (up to max_iterations, then failed)
    ├─ review ─── fail ───────┤
    ├─ gates (command) ─ fail ┤
-   └─ ship (agente: redacta PR) ──► código: commit, push, gh pr create
+   └─ ship (agent: drafts PR) ──► code: commit, push, gh pr create
    ▼
-factory-review (éxito)  |  factory-failed (error, con comentario y log)
+factory-review (success)  |  factory-failed (error, with comment and log)
 ```
 
-Si el proceso cae con un issue en `factory-in-progress`, el siguiente arranque del daemon lo pasa a `factory-failed` con un comentario. Se reintenta a mano con `factory <número> --force`.
+If the process dies with an issue in `factory-in-progress`, the next daemon start-up moves it to `factory-failed` with a comment. Retry by hand with `factory <number> --force`.
 
-## 4. Pipeline por defecto
+## 4. Default pipeline
 
-| Paso | Tipo | Qué hace | Artefacto | Fallo |
+| Step | Type | What it does | Artefact | On failure |
 | --- | --- | --- | --- | --- |
-| triage | agente | Decide si el issue tiene información suficiente. | triage.json (pass / needs_info) | needs_info termina el flujo |
-| research | agente | Busca contexto en el repo y escribe un plan. | plan.md, research.json | — |
-| implement | agente | Implementa siguiendo el plan y corrige lo señalado. | implement.json | — |
-| review | agente | Compara el diff con plan.md y el issue. No edita. | review.json (pass / fail) | vuelve a implement |
-| gates | command | Ejecuta los comandos de `gates`, p. ej. npm test y npm run lint. | gates.log si falla | vuelve a implement |
-| ship | agente + código (ver [ADR 0001](adr/0001-ship-redacta-codigo-publica.md)) | El agente redacta título y cuerpo con la plantilla y las menciones; el código hace commit, push y abre la PR. | ship.json (pass + título + cuerpo) | termina en failed |
+| triage | agent | Decides whether the issue has enough information. | triage.json (pass / needs_info) | needs_info ends the flow |
+| research | agent | Gathers context from the repo and writes a plan. | plan.md, research.json | — |
+| implement | agent | Implements the plan and fixes whatever was flagged. | implement.json | — |
+| review | agent | Compares the diff with plan.md and the issue. Does not edit. | review.json (pass / fail) | back to implement |
+| gates | command | Runs the `gates` commands, e.g. npm test and npm run lint. | gates.log on failure | back to implement |
+| ship | agent + code (see [ADR 0001](adr/0001-ship-redacta-codigo-publica.md)) | The agent drafts title and body from the template and mentions; the code commits, pushes and opens the PR. | ship.json (pass + title + body) | ends in failed |
 
-**max_iterations** es 3 por defecto. Cuenta todas las vueltas de on_fail del issue, no por paso. Al agotarlo, el issue termina en `factory-failed` (ver §2).
+**max_iterations** is 3 by default. It counts every `on_fail` loop-back for the issue, not per step. Once exhausted, the issue ends in `factory-failed` (see §2).
 
-## 5. Contrato entre pipeline y agentes
+## 5. Contract between pipeline and agents
 
-- Cada ejecución tiene un directorio de artefactos: `.factory/work/executions/<N>/<timestamp>/`. Sus rutas absolutas llegan a los agentes en el contexto y en la variable `FACTORY_RUN_DIR`.
-- Antes de cada paso se escribe `context.md` con: la ruta de artefactos, el issue (título, cuerpo y comentarios), los artefactos previos (`plan.md`, `review.json`, cualquier `*.log`) y, para el paso con `pr: true`, el bloque "Entrega de la PR".
-- Cada agente escribe `<paso>.json` con un `verdict`: `pass`, `fail` o `needs_info`. Si el archivo no aparece, el paso falla.
-- Los pasos `command` escriben `<paso>.log` solo si fallan, y lo borran si pasan.
-- Variables de entorno: `FACTORY_ISSUE`, `FACTORY_RUN_DIR`, `FACTORY_BRANCH`, `FACTORY_PROMPT_FILE` (apunta al context.md del paso).
-- El artefacto se llama como el paso, no como el agente. Los nombres de paso son únicos.
-- El paso con `pr: true` escribe además `title` y `body` en su `<paso>.json`. El código usa esos campos para abrir la PR.
+- Each execution has an artefacts directory: `.factory/work/executions/<N>/<timestamp>/`. Its absolute path reaches the agents in the context and in the `FACTORY_RUN_DIR` variable.
+- Before each step, `context.md` is written with: the artefacts path, the issue (title, body and comments), earlier artefacts (`plan.md`, `review.json`, any `*.log`) and, for the step with `pr: true`, the "PR delivery" block.
+- Each agent writes `<step>.json` with a `verdict`: `pass`, `fail` or `needs_info`. If the file does not appear, the step fails.
+- `command` steps write `<step>.log` only when they fail, and delete it when they pass.
+- Environment variables: `FACTORY_ISSUE`, `FACTORY_RUN_DIR`, `FACTORY_BRANCH`, `FACTORY_PROMPT_FILE` (points to the step's context.md).
+- The artefact is named after the step, not the agent. Step names are unique.
+- The step with `pr: true` also writes `title` and `body` into its `<step>.json`. The code uses those fields to open the PR.
 
-## 6. Ejemplo de factory.yaml
+## 6. Example factory.yaml
 
 ```
-repo: owner/mi-repo
+repo: owner/my-repo
 base: main
 poll_seconds: 60
 workdir: .factory/work
@@ -126,104 +127,104 @@ pipeline:
 pr:
   template: .factory/pr-template.md
   draft: false
-  reviewers: ["@claude", "@copilot"]   # o auto, o none
+  reviewers: ["@claude", "@copilot"]   # or auto, or none
 ```
 
-No hay bloque `agents:`: el archivo de cada agente se busca en `dirs` del harness y el comando lo genera su adaptador (§7).
+There is no `agents:` block: each agent's file is looked up in the harness's `dirs` and the command is generated by its adapter (§7).
 
-Las menciones deben ir entre comillas: en YAML, un valor sin comillas no puede empezar por `@`.
+Mentions must be quoted: in YAML, an unquoted value cannot start with `@`.
 
-## 7. Harness (adaptadores)
+## 7. Harnesses (adapters)
 
-Un archivo por CLI en `src/harnesses/`. Cada adaptador declara:
+One file per CLI in `src/harnesses/`. Each adapter declares:
 
-- `supports`: si tiene agentes y skills nativos.
-- `dirs`: dónde van los agentes y las skills dentro del repo.
-- `permissions`: archivo de permisos a generar (en Claude, `.claude/settings.json`).
-- `command({ agentName, agentFile, promptFile })`: devuelve `{ cmd, args, stdin? }` para lanzar el agente con `spawn` sin shell.
-- `formatLine(line)`: convierte la salida en texto legible para el streaming.
+- `supports`: whether it has native agents and skills.
+- `dirs`: where agents and skills live inside the repo.
+- `permissions`: the permissions file to generate (for Claude, `.claude/settings.json`).
+- `command({ agentName, agentFile, promptFile })`: returns `{ cmd, args, stdin? }` to launch the agent with `spawn` without a shell.
+- `formatLine(line)`: turns the output into readable text for streaming.
 
-- **claude:** agentes y skills nativos. Comando `claude -p --verbose --output-format stream-json [--agent NOMBRE] <prompt>`, con el prompt leído por Node desde `context.md`. Permisos allow/deny en `.claude/settings.json`, sin `--dangerously-skip-permissions`. Verificar que en `-p` una herramienta denegada falla en vez de quedarse esperando.
-- **codex:** sin agentes ni skills nativos. Node concatena el agente y el prompt y los pasa por stdin a `codex exec -`.
-- **custom:** el usuario escribe la plantilla del comando durante `init`. Se ejecuta con shell, así que su portabilidad depende del usuario.
+- **claude:** native agents and skills. Command `claude -p --verbose --output-format stream-json [--agent NAME] <prompt>`, with the prompt read by Node from `context.md`. Allow/deny permissions in `.claude/settings.json`, without `--dangerously-skip-permissions`. Check that, under `-p`, a denied tool fails rather than hanging.
+- **codex:** no native agents or skills. Node concatenates the agent and the prompt and passes them via stdin to `codex exec -`.
+- **custom:** the user writes the command template during `init`. It runs through a shell, so its portability is up to the user.
 
-Verificar en la versión instalada: los flags `--agent`, `--verbose` y `--output-format stream-json` de `claude`, y la forma de `codex exec` con stdin. El formato de `tools:` en el frontmatter de los agentes también debe comprobarse.
+To check against the installed version: the `--agent`, `--verbose` and `--output-format stream-json` flags of `claude`, and the shape of `codex exec` with stdin. The `tools:` format in agent frontmatter must also be checked.
 
-## 8. Comandos de la CLI
+## 8. CLI commands
 
-| Comando | Qué hace |
+| Command | What it does |
 | --- | --- |
-| `factory init [--harness claude] [--repo owner/repo] [--agents DIR] [--skills DIR] [--force]` | Pregunta harness, repo, comandos de test y lint. Copia agentes (y skills si hay), genera permisos, escribe factory.yaml, copia la plantilla de PR a .factory/pr-template.md, añade `.factory/*` y `!.factory/pr-template.md` al `.gitignore` y crea los labels que falten. Al final indica qué commitear. |
-| `factory start` | Ejecuta el preflight. Si falla, no arranca. Si pasa, lanza el daemon en segundo plano, que al arrancar asegura labels y recupera issues huérfanos. |
-| `factory stop` | Envía SIGTERM al PID guardado y borra el archivo PID. |
-| `factory run` | Daemon en primer plano. |
-| `factory <número> [--force]` | Ejecuta el pipeline de un issue, sin requerir el label ready. Con `--force` reintenta si el issue está en in-progress; borra la rama y el worktree previos. |
-| `factory <número> --dry-run` | Muestra el plan, la plantilla, las menciones y el bloque de ship, y ejecuta el preflight. No cambia nada. |
-| `factory labels [--dry-run]` | Crea los labels configurados que no existan. No modifica los existentes. |
+| `factory init [--harness claude] [--repo owner/repo] [--agents DIR] [--skills DIR] [--force]` | Asks for harness, repo, and test and lint commands. Copies agents (and skills, if any), generates permissions, writes factory.yaml, copies the PR template to .factory/pr-template.md, adds `.factory/*` and `!.factory/pr-template.md` to `.gitignore` and creates any missing labels. Finally says what to commit. |
+| `factory start` | Runs the preflight. If it fails, it does not start. If it passes, it launches the daemon in the background, which on start-up ensures labels and recovers orphaned issues. |
+| `factory stop` | Sends SIGTERM to the saved PID and deletes the PID file. |
+| `factory run` | Daemon in the foreground. |
+| `factory <number> [--force]` | Runs the pipeline for one issue, without requiring the ready label. With `--force` it retries an issue in in-progress, deleting the previous branch and worktree. |
+| `factory <number> --dry-run` | Shows the plan, the template, the mentions and the ship block, and runs the preflight. Changes nothing. |
+| `factory labels [--dry-run]` | Creates the configured labels that do not exist. Does not modify existing ones. |
 
-## 9. Estructura del paquete
+## 9. Package structure
 
 ```
 factory/
-├── package.json            (type: module, bin: factory, dependencia: yaml, node >= 20)
-├── bin/factory.js          (CLI: switch de comandos)
+├── package.json            (type: module, bin: factory, dependency: yaml, node >= 20)
+├── bin/factory.js          (CLI: command switch)
 ├── src/
-│   ├── config.js           (carga factory.yaml, DEFAULT_STEPS, DEFAULT_LABELS, validación)
-│   ├── github.js           (wrapper de gh: gh(), getIssue() con comentarios, listReady(), labelActorCanWrite())
-│   ├── lock.js             (lock por issue con PID y detección de locks huérfanos)
-│   ├── run.js              (runIssue con lock, runManual por número)
-│   ├── pipeline.js         (processIssue: worktree, bucle de pasos, on_fail, contexto, veredictos)
-│   ├── stream.js           (spawn con salida en vivo y formateador por harness)
-│   ├── daemon.js           (arranque: ensureLabels y recuperación; runLoop con setInterval y flag busy)
+│   ├── config.js           (loads factory.yaml, DEFAULT_STEPS, DEFAULT_LABELS, validation)
+│   ├── github.js           (gh wrapper: gh(), getIssue() with comments, listReady(), labelActorCanWrite())
+│   ├── lock.js             (per-issue lock with PID and orphaned-lock detection)
+│   ├── run.js              (runIssue with lock, runManual by number)
+│   ├── pipeline.js         (processIssue: worktree, step loop, on_fail, context, verdicts)
+│   ├── stream.js           (spawn with live output and a per-harness formatter)
+│   ├── daemon.js           (start-up: ensureLabels and recovery; runLoop with setInterval and busy flag)
 │   ├── pr.js               (validateReviewers, resolveReviewers, prContext, openPr: commit, push, gh pr create)
-│   ├── doctor.js           (preflight y printChecks)
-│   ├── labels.js           (LABEL_SPECS y ensureLabels)
+│   ├── doctor.js           (preflight and printChecks)
+│   ├── labels.js           (LABEL_SPECS and ensureLabels)
 │   ├── dry.js              (dryRun)
-│   ├── init.js             (wizard de init)
-│   ├── bin.js              (resuelve binarios externos; FACTORY_<NOMBRE>_BIN los sustituye)
+│   ├── init.js             (init wizard)
+│   ├── bin.js              (resolves external binaries; FACTORY_<NAME>_BIN overrides them)
 │   └── harnesses/          (index.js, claude.js, codex.js, custom.js)
-├── tests/                  (node:test; una costura: el proceso factory con gh y claude falsos y origin bare; ver tests/README.md)
+├── tests/                  (node:test; one seam: the factory process with fake gh and claude and a bare origin; see tests/README.md)
 └── templates/
     ├── agents/             (triage.md, research.md, implement.md, review.md, ship.md)
     └── pr-template.md
 ```
 
-## 10. Plantilla de PR
+## 10. PR template
 
-Archivo `.factory/pr-template.md`, commiteado en la rama base. Secciones: "Qué cambia", "Por qué" (con `Closes #N`), "Cambios clave", "Cómo probar" (checklist de npm test y lint) y "Revisión" (menciones). El agente `ship` rellena los placeholders `<...>` con datos reales de plan.md y del diff, pone las menciones tal cual y devuelve título y cuerpo en `ship.json`. No hace commit, push ni PR.
+File `.factory/pr-template.md`, committed on the base branch. Sections: "What changes", "Why" (with `Closes #N`), "Key changes", "How to test" (checklist with npm test and lint) and "Review" (mentions). The `ship` agent fills the `<...>` placeholders with real data from plan.md and the diff, keeps the mentions as they are and returns title and body in `ship.json`. It does not commit, push or open the PR.
 
-El bloque "Entrega de la PR" que recibe ship incluye: issue, rama, base, ruta de la plantilla, draft y menciones.
+The "PR delivery" block that ship receives includes: issue, branch, base, template path, draft and mentions.
 
-## 11. Comprobaciones previas (doctor)
+## 11. Preflight checks (doctor)
 
-- gh autenticado (`gh api user`), y login mostrado.
-- Acceso al repo y permiso de push.
-- La rama base existe.
-- Cada label configurado existe (aviso si falta, con sugerencia de `factory labels`).
-- La plantilla de PR y los archivos de agentes existen en la rama base (fallo si no, porque el worktree no los verá).
-- Cada mención existe como usuario y es colaborador del repo. Si no es usuario, avisa de que puede ser una app o bot a comprobar a mano.
+- gh is authenticated (`gh api user`), and the login is shown.
+- Access to the repo and push permission.
+- The base branch exists.
+- Every configured label exists (warning if missing, suggesting `factory labels`).
+- The PR template and the agent files exist on the base branch (failure if not, because the worktree will not see them).
+- Every mention exists as a user and is a collaborator on the repo. If it is not a user, warn that it may be an app or bot to check by hand.
 
-Se ejecuta en `start` (aborta si hay fallos) y en `--dry-run` (marca código de salida 1 si hay fallos).
+Runs on `start` (aborts on failures) and on `--dry-run` (exit code 1 on failures).
 
 ## 12. Labels
 
-Por defecto: `factory-ready` (verde), `factory-in-progress` (amarillo), `factory-needs-info` (naranja), `factory-review` (azul), `factory-failed` (rojo). `ensureLabels` solo crea los que faltan, con color y descripción, y no toca los existentes.
+Defaults: `factory-ready` (green), `factory-in-progress` (yellow), `factory-needs-info` (orange), `factory-review` (blue), `factory-failed` (red). `ensureLabels` only creates the missing ones, with colour and description, and leaves existing ones alone.
 
-## 13. Riesgos y limitaciones conocidas
+## 13. Known risks and limitations
 
-- **Seguridad:** el daemon comprueba que quien pone `factory-ready` tiene permiso de escritura, pero el contenido del issue sigue llegando al agente: un colaborador puede inyectar instrucciones.
-- **Harnesses no Claude:** el streaming muestra la salida tal cual, sin formateador. Codex y otros CLIs no se han verificado.
-- **Menciones de apps:** `gh` no puede confirmar si una app está instalada en el repo. Esas menciones siempre salen como aviso.
-- **Redacción de la PR por agente:** el texto puede ser inexacto. Conviene revisar los primeros resultados.
+- **Security:** the daemon checks that whoever adds `factory-ready` has write permission, but the issue content still reaches the agent: a collaborator can inject instructions.
+- **Non-Claude harnesses:** streaming shows the output as is, with no formatter. Codex and other CLIs have not been verified.
+- **App mentions:** `gh` cannot confirm whether an app is installed on the repo. Those mentions always come out as warnings.
+- **PR drafted by an agent:** the text may be inaccurate. Review the first results.
 
-## 14. Pendiente
+## 14. Open work
 
-- Escribir el código desde cero (§9).
-- Verificar los flags de Claude Code, el formato de `tools:` en los agentes y el comportamiento de `-p` con herramientas denegadas.
-- Verificar Codex y otros harnesses antes de darlos por soportados.
-- Probar el pipeline de extremo a extremo en un repo de prueba (crearlo con `gh repo create --private` tras confirmación del usuario).
-- Fuera de v1: concurrencia > 1 (con log por issue) y reaccionar a comentarios en la PR.
+- Write the code following the tickets in #1 (sub-issues #2–#12). #2 (skeleton, test harness and minimal dry-run) is done.
+- Verify the Claude Code flags, the `tools:` format in agents and how `-p` behaves with denied tools.
+- Verify Codex and other harnesses before treating them as supported.
+- Test the pipeline end to end on a test repo (create it with `gh repo create --private` once the user confirms).
+- Out of scope for v1: concurrency > 1 (with a per-issue log) and reacting to PR comments.
 
-## 15. Cómo continuar
+## 15. How to continue
 
-El código se escribió en una conversación anterior pero no se conservó: el repo no contiene código. Hay que escribirlo desde cero. Para seguir, parte de la estructura de la sección 9, revisa las decisiones de la sección 2 y los pendientes de la sección 14, y pregunta al usuario antes de cambiar nombres de labels o de agentes.
+The code from the original design conversation was not kept; it is being rewritten from scratch, ticket by ticket. Start from the structure in section 9, review the decisions in section 2 and the open work in section 14, and ask the user before renaming labels or agents.

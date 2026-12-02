@@ -18,7 +18,9 @@ export function gh(args, { input } = {}) {
   const r = spawnSync(cmd, argv, { encoding: 'utf8', input, maxBuffer: 64 * 1024 * 1024 });
   if (r.error) {
     if (r.error.code === 'ENOENT') {
-      throw new Error('No se encuentra `gh`. Instálalo desde https://cli.github.com/ y ejecuta `gh auth login`.');
+      throw new Error(
+        'No se encuentra `gh`. Instálalo desde https://cli.github.com/ y ejecuta `gh auth login`.',
+      );
     }
     throw r.error;
   }

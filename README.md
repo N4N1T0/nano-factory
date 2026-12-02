@@ -95,8 +95,9 @@ Mentions are quoted: in YAML an unquoted value cannot start with `@`. Agents are
 ## Development
 
 ```bash
-npm install
+npm install       # also installs the pre-commit hook
 npm test
+npm run check     # Biome lint and format check
 ```
 
 The tests drive the `factory` binary as a subprocess with fake `gh` and `claude` and a local bare `origin`. See [`tests/README.md`](tests/README.md).

@@ -41,7 +41,9 @@ function main(argv) {
     const number = Number(command);
     const unknown = [...flags].filter((f) => !['dry-run', 'force'].includes(f));
     if (unknown.length || rest.length) {
-      console.error(`Argumentos no válidos: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`);
+      console.error(
+        `Argumentos no válidos: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
+      );
       return 1;
     }
     const cwd = process.cwd();

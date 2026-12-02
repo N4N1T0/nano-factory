@@ -14,7 +14,7 @@ Closes #
 
 ## Verification
 
-- [ ] `npm test` passes
+- [ ] `npm test` and `npm run check` pass
 - [ ] `factory <number> --dry-run` passes against a test repo
 - [ ] A real issue goes through the cycle to `factory-review` or the expected failure (only if the pipeline changed)
 - [ ] External CLI flags used were checked with `--help` (versions: )

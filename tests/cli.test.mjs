@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'node:test';
 import { sandbox } from './helpers/sandbox.mjs';
 
 test('sin argumentos muestra el uso y sale con 1', (t) => {

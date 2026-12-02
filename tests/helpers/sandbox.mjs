@@ -2,7 +2,7 @@
 // falsos y una forma de lanzar el binario `factory` como subproceso.
 // Ver tests/README.md.
 
-import { spawnSync, execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -32,7 +32,10 @@ export const BASE_CONFIG = { repo: 'acme/widgets' };
  * @param {object} opts.claude guion del `claude` falso (ver tests/fakes/claude.mjs)
  * @param {object} t contexto de node:test, para limpiar al terminar
  */
-export function sandbox(t, { config = BASE_CONFIG, files = {}, issues = {}, claude = {}, user } = {}) {
+export function sandbox(
+  t,
+  { config = BASE_CONFIG, files = {}, issues = {}, claude = {}, user } = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-test-'));
   t?.after(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -42,13 +45,15 @@ export function sandbox(t, { config = BASE_CONFIG, files = {}, issues = {}, clau
   const claudeScenario = join(dir, 'claude-scenario.json');
   const claudeLog = join(dir, 'claude-log.jsonl');
 
-  const git = (cwd, ...args) => execFileSync('git', args, { cwd, env: { ...process.env, ...GIT_ENV }, encoding: 'utf8' });
+  const git = (cwd, ...args) =>
+    execFileSync('git', args, { cwd, env: { ...process.env, ...GIT_ENV }, encoding: 'utf8' });
 
   mkdirSync(repo);
   git(dir, 'init', '-q', '--bare', '-b', 'main', origin);
   git(repo, 'init', '-q', '-b', 'main');
   const all = { ...files };
-  if (config !== null) all['factory.yaml'] = typeof config === 'string' ? config : stringify(config);
+  if (config !== null)
+    all['factory.yaml'] = typeof config === 'string' ? config : stringify(config);
   if (!Object.keys(all).length) all['README.md'] = '# repo de prueba\n';
   for (const [path, content] of Object.entries(all)) {
     const target = join(repo, path);
@@ -60,7 +65,10 @@ export function sandbox(t, { config = BASE_CONFIG, files = {}, issues = {}, clau
   git(repo, 'remote', 'add', 'origin', origin);
   git(repo, 'push', '-q', '-u', 'origin', 'main');
 
-  writeFileSync(ghState, JSON.stringify({ issues, user: user ?? { login: 'tester' }, calls: [] }, null, 2));
+  writeFileSync(
+    ghState,
+    JSON.stringify({ issues, user: user ?? { login: 'tester' }, calls: [] }, null, 2),
+  );
   writeFileSync(claudeScenario, JSON.stringify(claude, null, 2));
 
   const env = {
@@ -82,7 +90,12 @@ export function sandbox(t, { config = BASE_CONFIG, files = {}, issues = {}, clau
     git: (...args) => git(repo, ...args),
     /** Lanza `factory <args>` en el repo. Devuelve { code, stdout, stderr }. */
     run(args, { timeout = 60_000 } = {}) {
-      const r = spawnSync(process.execPath, [BIN, ...args], { cwd: repo, env, encoding: 'utf8', timeout });
+      const r = spawnSync(process.execPath, [BIN, ...args], {
+        cwd: repo,
+        env,
+        encoding: 'utf8',
+        timeout,
+      });
       if (r.error) throw r.error;
       return { code: r.status, stdout: r.stdout, stderr: r.stderr };
     },
@@ -95,7 +108,10 @@ export function sandbox(t, { config = BASE_CONFIG, files = {}, issues = {}, clau
     },
     claudeCalls() {
       try {
-        return readFileSync(claudeLog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+        return readFileSync(claudeLog, 'utf8')
+          .split('\n')
+          .filter(Boolean)
+          .map((l) => JSON.parse(l));
       } catch {
         return [];
       }
@@ -113,7 +129,19 @@ export function isGhWrite(args) {
     return args.some((x) => ['-f', '-F', '--field', '--raw-field', '--input'].includes(x));
   }
   const writes = {
-    issue: ['create', 'edit', 'comment', 'close', 'reopen', 'delete', 'lock', 'unlock', 'transfer', 'pin', 'unpin'],
+    issue: [
+      'create',
+      'edit',
+      'comment',
+      'close',
+      'reopen',
+      'delete',
+      'lock',
+      'unlock',
+      'transfer',
+      'pin',
+      'unpin',
+    ],
     label: ['create', 'edit', 'delete', 'clone'],
     pr: ['create', 'edit', 'comment', 'close', 'reopen', 'merge', 'ready', 'review'],
     repo: ['create', 'edit', 'delete', 'fork', 'rename', 'archive'],

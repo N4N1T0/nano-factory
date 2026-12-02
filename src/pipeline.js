@@ -127,6 +127,19 @@ function readVerdict(execDir, stepName) {
   }
 }
 
+// Lee el último artefacto (<paso>.json) o, si no existe, su registro de error (<paso>.log).
+function readArtefactOrLog(execDir, stepName) {
+  const jsonFile = joinPath(execDir, `${stepName}.json`);
+  if (existsSync(jsonFile)) {
+    return readFileSync(jsonFile, 'utf8');
+  }
+  const logFile = joinPath(execDir, `${stepName}.log`);
+  if (existsSync(logFile)) {
+    return readFileSync(logFile, 'utf8');
+  }
+  return null;
+}
+
 function runShellCommand(command, { cwd, env, timeoutMs }) {
   const r = spawnSync(command, [], {
     shell: true,
@@ -184,6 +197,9 @@ async function runAgentStep(step, { worktree: wd, execDir, env, harnessName, num
     };
   }
 
+  // Captura el estado del worktree antes del paso para detectar ediciones no autorizadas.
+  const statusBefore = git(['status', '--porcelain'], { cwd: wd }).stdout;
+
   const { cmd, args, stdin } = adapter.command({
     agentName: step.agent,
     agentFile: `${step.agent}.md`,
@@ -216,6 +232,15 @@ async function runAgentStep(step, { worktree: wd, execDir, env, harnessName, num
   }
   if (r.code !== 0) {
     return { verdict: 'fail', log: `el agente salió con código ${r.code}\n${r.stderr || ''}` };
+  }
+
+  // El paso no debe modificar el worktree (review es de solo lectura). Si git status cambió, falla.
+  const statusAfter = git(['status', '--porcelain'], { cwd: wd }).stdout;
+  if (statusAfter !== statusBefore) {
+    return {
+      verdict: 'fail',
+      log: `el paso "${step.name}" modificó el worktree.`,
+    };
   }
 
   const verdict = readVerdict(execDir, step.name);
@@ -347,9 +372,12 @@ export async function processIssue(config, issue, { force } = {}) {
     // Fallo (o needs_info fuera de triage → se trata como fallo).
     if (step.on_fail) {
       if (loopBacks >= maxIterations) {
+        const artefact = readArtefactOrLog(execDir, step.name);
         return {
           outcome: 'failed',
-          log: `se agotaron las vueltas (max_iterations: ${maxIterations})`,
+          log: artefact
+            ? `se agotaron las vueltas (max_iterations: ${maxIterations})\n\n${artefact}`
+            : `se agotaron las vueltas (max_iterations: ${maxIterations})`,
           worktreeDir: wtd,
           execDir,
           keepWorktree: true,

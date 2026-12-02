@@ -14,8 +14,10 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { resolve } from 'node:path';
+import { binCommand } from './bin.js';
 import { harness } from './harnesses/index.js';
 import { branchFor } from './pr.js';
+import { spawnStream } from './stream.js';
 
 export class PipelineError extends Error {
   constructor(message, { log, keepWorktree = true } = {}) {
@@ -173,7 +175,7 @@ function runCommandStep(step, { worktree: wd, execDir, env }) {
   return { verdict: 'pass', log: '' };
 }
 
-function runAgentStep(step, { worktree: wd, execDir, env, harnessName }) {
+async function runAgentStep(step, { worktree: wd, execDir, env, harnessName, number }) {
   const adapter = harness(harnessName);
   if (!adapter?.command) {
     return {
@@ -182,21 +184,30 @@ function runAgentStep(step, { worktree: wd, execDir, env, harnessName }) {
     };
   }
 
-  const { cmd, args } = adapter.command({
+  const { cmd, args, stdin } = adapter.command({
     agentName: step.agent,
     agentFile: `${step.agent}.md`,
-    promptFile: 'context.md',
+    promptFile: joinPath(execDir, 'context.md'),
   });
 
-  const r = spawnSync(cmd, args, {
+  // Resuelve el binario externo (respeta FACTORY_<NOMBRE>_BIN para fakes en tests).
+  const resolved = binCommand(cmd, args);
+
+  const prefix = `#${number} [${step.name}]`;
+  const r = await spawnStream({
+    cmd: resolved.cmd,
+    args: resolved.args,
+    stdin,
     cwd: wd,
     env,
-    encoding: 'utf8',
-    timeout: step.timeout_minutes * 60 * 1000,
-    maxBuffer: 64 * 1024 * 1024,
+    timeoutMs: step.timeout_minutes * 60 * 1000,
+    onLine: (line) => {
+      const formatted = adapter.formatLine ? adapter.formatLine(line) : line;
+      process.stdout.write(`${prefix} ${formatted}\n`);
+    },
   });
 
-  if (r.status === null && r.signal) {
+  if (r.timedOut) {
     return {
       verdict: 'fail',
       log: `el paso "${step.name}" superó el tiempo de espera`,
@@ -214,7 +225,7 @@ function runAgentStep(step, { worktree: wd, execDir, env, harnessName }) {
   return { verdict };
 }
 
-export function processIssue(config, issue, { force } = {}) {
+export async function processIssue(config, issue, { force } = {}) {
   const workdir = resolve(config.workdir);
   const number = issue.number;
   const wtd = worktreeDirPath(workdir, number);
@@ -307,12 +318,12 @@ export function processIssue(config, issue, { force } = {}) {
     if (step.type === 'command') {
       result = runCommandStep(step, { worktree: wtd, execDir, env });
     } else {
-      result = runAgentStep(step, {
+      result = await runAgentStep(step, {
         worktree: wtd,
         execDir,
         env,
-        issue,
         harnessName: config.harness,
+        number,
       });
     }
 

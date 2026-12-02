@@ -29,7 +29,7 @@ export function commentIssue(config, number, body) {
 }
 
 // Ejecuta el pipeline de un issue por número (modo manual).
-export function runManual(config, number, { force = false } = {}) {
+export async function runManual(config, number, { force = false } = {}) {
   const issue = ghJson([
     'issue',
     'view',
@@ -55,7 +55,7 @@ export function runManual(config, number, { force = false } = {}) {
     // aquí también nos aseguramos de que el claim sea limpio).
     claimIssue(config, number);
 
-    const result = processIssue(config, issue, { force });
+    const result = await processIssue(config, issue, { force });
 
     // Finalización de labels.
     gh([

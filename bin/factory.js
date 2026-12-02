@@ -3,6 +3,7 @@
 
 import { loadConfig } from '../src/config.js';
 import { dryRun } from '../src/dry.js';
+import { labelsCommand } from '../src/labels.js';
 
 const USAGE = `Uso:
   factory init [--harness claude] [--repo owner/repo] [--agents DIR] [--skills DIR] [--force]
@@ -12,7 +13,7 @@ const USAGE = `Uso:
   factory labels [--dry-run]
   factory help`;
 
-const NOT_YET = new Set(['init', 'start', 'stop', 'run', 'labels']);
+const NOT_YET = new Set(['init', 'start', 'stop', 'run']);
 
 function parseArgs(argv) {
   const flags = new Set();
@@ -37,6 +38,21 @@ function main(argv) {
     return 1;
   }
 
+  const cwd = process.cwd();
+
+  if (command === 'labels') {
+    const unknown = [...flags].filter((f) => f !== 'dry-run');
+    if (unknown.length || rest.length) {
+      console.error(
+        `Argumentos no válidos: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
+      );
+      return 1;
+    }
+    const config = loadConfig(cwd);
+    labelsCommand(config, { dry: flags.has('dry-run') });
+    return 0;
+  }
+
   if (/^\d+$/.test(command)) {
     const number = Number(command);
     const unknown = [...flags].filter((f) => !['dry-run', 'force'].includes(f));
@@ -46,11 +62,9 @@ function main(argv) {
       );
       return 1;
     }
-    const cwd = process.cwd();
     const config = loadConfig(cwd);
     if (flags.has('dry-run')) {
-      dryRun(config, number, { cwd });
-      return 0;
+      return dryRun(config, number, { cwd }) ? 0 : 1;
     }
     console.error('La ejecución de issues aún no está implementada; usa --dry-run.');
     return 1;

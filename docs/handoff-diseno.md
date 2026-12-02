@@ -219,7 +219,7 @@ Defaults: `factory-ready` (green), `factory-in-progress` (yellow), `factory-need
 
 ## 14. Open work
 
-- Write the code following the tickets in #1 (sub-issues #2–#12). #2 (skeleton, test harness and minimal dry-run) is done.
+- Write the code following the tickets in #1 (sub-issues #2–#12). #2 (skeleton, test harness and minimal dry-run) and #3 (preflight and labels) are done.
 - Verify the Claude Code flags, the `tools:` format in agents and how `-p` behaves with denied tools.
 - Verify Codex and other harnesses before treating them as supported.
 - Test the pipeline end to end on a test repo (create it with `gh repo create --private` once the user confirms).

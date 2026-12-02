@@ -3,11 +3,9 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { preflight, printChecks } from './doctor.js';
 import { getIssue } from './github.js';
-
-export function branchFor(number) {
-  return `factory/issue-${number}`;
-}
+import { branchFor, prContext } from './pr.js';
 
 export function dryRun(config, number, { cwd, out = console.log } = {}) {
   const issue = getIssue(config.repo, number);
@@ -39,6 +37,14 @@ export function dryRun(config, number, { cwd, out = console.log } = {}) {
   });
 
   out('');
+
+  const result = preflight(config);
+
+  out('Menciones (pr.reviewers):');
+  if (result.reviewers.length === 0) out('  (ninguna)');
+  else for (const r of result.reviewers) out(`  ${r.mention}  ← ${r.source}`);
+  out('');
+
   const templatePath = join(cwd, config.pr.template);
   if (existsSync(templatePath)) {
     out(`Plantilla de PR (${config.pr.template}):`);
@@ -46,9 +52,24 @@ export function dryRun(config, number, { cwd, out = console.log } = {}) {
   } else {
     out(`Plantilla de PR: no existe ${config.pr.template}`);
   }
-
   out('');
+
+  const ctx = prContext(config, issue, result.reviewers);
+  out('Entrega de la PR (contexto que recibirá ship):');
+  out(`  issue: #${ctx.issue}`);
+  out(`  rama: ${ctx.branch}`);
+  out(`  base: ${ctx.base}`);
+  out(`  plantilla: ${ctx.template}`);
+  out(`  draft: ${ctx.draft}`);
+  out(`  menciones: ${ctx.reviewers.length ? ctx.reviewers.join(', ') : '(ninguna)'}`);
+  out('');
+
+  printChecks(result.checks, out);
+  out('');
+  out(result.ok ? 'Dry-run: preflight correcto.' : 'Dry-run: el preflight tiene fallos.');
   out('Dry-run: no se ha cambiado nada.');
+
+  return result.ok;
 }
 
 function indent(text) {

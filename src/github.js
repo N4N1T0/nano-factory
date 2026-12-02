@@ -32,8 +32,66 @@ export function ghJson(args, opts) {
   return JSON.parse(gh(args, opts));
 }
 
+// Igual que ghJson, pero un 404 devuelve { ok: false, notFound: true } en vez de lanzar.
+export function ghTry(args, opts) {
+  try {
+    return { ok: true, data: ghJson(args, opts) };
+  } catch (err) {
+    if (err instanceof GhError && /404/.test(err.stderr)) return { ok: false, notFound: true };
+    throw err;
+  }
+}
+
 const ISSUE_FIELDS = 'number,title,body,state,labels,comments,url';
 
 export function getIssue(repo, number) {
   return ghJson(['issue', 'view', String(number), '-R', repo, '--json', ISSUE_FIELDS]);
+}
+
+export function getLogin() {
+  return ghJson(['api', 'user']).login;
+}
+
+export function repoInfo(repo) {
+  return ghJson(['api', `repos/${repo}`]);
+}
+
+export function branchExists(repo, base) {
+  return ghTry(['api', `repos/${repo}/branches/${base}`]).ok;
+}
+
+export function listLabels(repo) {
+  return ghJson(['api', `repos/${repo}/labels?per_page=100`]);
+}
+
+export function createLabel(repo, name, color, description) {
+  gh(['label', 'create', name, '--repo', repo, '--color', color, '--description', description]);
+}
+
+// Contenido de un archivo en una rama (base64 decodificado), o null si no existe.
+export function readBaseFile(repo, path, ref) {
+  const r = ghTry(['api', `repos/${repo}/contents/${path}?ref=${ref}`]);
+  if (!r.ok || Array.isArray(r.data)) return null;
+  if (r.data.encoding === 'base64') return Buffer.from(r.data.content, 'base64').toString('utf8');
+  return typeof r.data.content === 'string' ? r.data.content : null;
+}
+
+// Lista de entradas de un directorio en una rama, o [] si no existe.
+export function listDir(repo, dir, ref) {
+  const r = ghTry(['api', `repos/${repo}/contents/${dir}?ref=${ref}`]);
+  return r.ok && Array.isArray(r.data) ? r.data : [];
+}
+
+export function userExists(login) {
+  return ghTry(['api', `users/${login}`]).ok;
+}
+
+export function isCollaborator(repo, login) {
+  try {
+    gh(['api', `repos/${repo}/collaborators/${login}`]);
+    return true;
+  } catch (err) {
+    if (err instanceof GhError && /404/.test(err.stderr)) return false;
+    throw err;
+  }
 }

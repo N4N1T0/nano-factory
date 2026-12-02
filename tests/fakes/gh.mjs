@@ -33,6 +33,8 @@ const pick = (obj, fields) =>
   fields ? Object.fromEntries(fields.split(',').map((f) => [f, obj[f] ?? null])) : obj;
 const is = (...prefix) => prefix.every((p, i) => args[i] === p);
 
+const notFound = (msg) => fail(`gh: ${msg} (HTTP 404)`);
+
 if (is('issue', 'view')) {
   const n = args[2];
   const issue = state.issues?.[n];
@@ -54,8 +56,74 @@ if (is('issue', 'view')) {
       flag('--json'),
     ),
   );
-} else if (is('api', 'user')) {
-  out(state.user ?? { login: 'tester' });
+} else if (is('label', 'create')) {
+  const name = args[2];
+  const color = flag('--color');
+  const description = flag('--description');
+  state.labels ??= [];
+  if (!state.labels.some((l) => l.name.toLowerCase() === name.toLowerCase())) {
+    state.labels.push({ name, color, description });
+  }
+  out('');
+} else if (is('api')) {
+  api(args[1]);
 } else {
   fail(`fake gh: comando no soportado: gh ${args.join(' ')}`);
+}
+
+function api(path) {
+  const rawPath = (path ?? '').split('?')[0];
+  const seg = rawPath.split('/').filter(Boolean);
+
+  if (seg[0] === 'user' && seg.length === 1) out(state.user ?? { login: 'tester' });
+  if (seg[0] === 'users' && seg[1]) {
+    const login = seg[1];
+    if ((state.users ?? []).includes(login)) out({ login });
+    notFound(`Could not resolve to a user: ${login}`);
+  }
+  if (seg[0] !== 'repos') fail(`fake gh: api no soportada: ${path}`);
+
+  const [, , , ...rest] = seg;
+  if (rest.length === 0) out(state.repo ?? { permissions: { push: true } });
+  if (rest[0] === 'branches' && rest[1]) {
+    const base = rest[1];
+    if ((state.branches ?? ['main']).includes(base)) out({ name: base });
+    notFound(`Could not resolve to a branch: ${base}`);
+  }
+  if (rest[0] === 'labels') out(state.labels ?? []);
+  if (rest[0] === 'contents') contents(rest.slice(1).join('/'));
+  if (rest[0] === 'collaborators' && rest[1]) {
+    const login = rest[1];
+    if ((state.collaborators ?? []).includes(login)) out('');
+    notFound(`Could not resolve to a collaborator: ${login}`);
+  }
+  fail(`fake gh: api no soportada: ${path}`);
+}
+
+function contents(path) {
+  const files = state.files ?? {};
+  if (Object.hasOwn(files, path)) {
+    out({
+      name: path.split('/').pop(),
+      path,
+      type: 'file',
+      encoding: 'base64',
+      content: Buffer.from(files[path], 'utf8').toString('base64'),
+    });
+  }
+  const prefix = path.endsWith('/') ? path : `${path}/`;
+  const children = Object.keys(files)
+    .filter((k) => k.startsWith(prefix))
+    .map((k) => ({ name: k.slice(prefix.length).split('/')[0], path: k, type: 'file' }));
+  if (children.length) {
+    const seen = new Set();
+    const unique = [];
+    for (const c of children) {
+      if (seen.has(c.name)) continue;
+      seen.add(c.name);
+      unique.push(c);
+    }
+    out(unique);
+  }
+  notFound(`Could not resolve to a file: ${path}`);
 }

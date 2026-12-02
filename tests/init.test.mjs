@@ -45,9 +45,6 @@ test('factory init por banderas crea la configuración completa', (t) => {
   assert.match(lee(sb, '.claude/agents/triage.md'), /name: triage/);
   assert.match(lee(sb, '.claude/agents/review.md'), /tools: Read, Glob, Grep/);
 
-  const settings = parse(lee(sb, '.claude/settings.json'));
-  assert.equal(settings.permissions.denyInsteadOfPrompting, true);
-
   const plantilla = lee(sb, '.factory/pr-template.md');
   assert.match(plantilla, /Closes #<N>/);
 
@@ -74,7 +71,7 @@ test('factory init interactivo lee respuestas del stdin', (t) => {
   assert.deepEqual(cfg.pipeline.setup, ['npm ci']);
 });
 
-test('factory init --agents copia a la carpeta indicada', (t) => {
+test('factory init --agents rechaza una carpeta distinta de la del harness', (t) => {
   const sb = sandbox(t, BASE);
   const r = sb.run([
     'init',
@@ -89,9 +86,29 @@ test('factory init --agents copia a la carpeta indicada', (t) => {
     '--agents',
     'agentes/mi-factory',
   ]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /--agents solo admite \.claude\/agents/);
+  assert.equal(existsSync(join(sb.repo, 'factory.yaml')), false);
+});
+
+test('sin setup ni gates el factory.yaml generado es válido para factory', (t) => {
+  const sb = sandbox(t, BASE);
+  const r = sb.run([
+    'init',
+    '--harness',
+    'claude',
+    '--repo',
+    'acme/widgets',
+    '--setup',
+    '',
+    '--gates',
+    '',
+  ]);
   assert.equal(r.code, 0, r.stderr);
-  assert.ok(existsSync(join(sb.repo, 'agentes/mi-factory/triage.md')));
-  assert.ok(existsSync(join(sb.repo, 'agentes/mi-factory/ship.md')));
+  const cfg = parse(lee(sb, 'factory.yaml'));
+  assert.equal(cfg.pipeline.setup, undefined);
+  assert.ok(!cfg.pipeline.steps.some((s) => s.name === 'gates'));
+  assert.equal(sb.run(['labels', '--dry-run']).code, 0);
 });
 
 test('factory init sin --force falla si ya existe factory.yaml', (t) => {
@@ -146,7 +163,6 @@ test('settings.json permite los gates y deniega push, commit y gh', (t) => {
   assert.ok(permissions.allow.includes('Bash(npm test:*)'));
   assert.ok(permissions.deny.includes('Bash(git push:*)'));
   assert.ok(permissions.deny.includes('Bash(gh:*)'));
-  assert.equal(permissions.denyInsteadOfPrompting, true);
 });
 
 test('factory init rechaza codex y custom: solo claude está verificado', (t) => {

@@ -29,11 +29,9 @@ export function defaultSteps(gatesCommands) {
     { name: 'research', agent: 'research' },
     { name: 'implement', agent: 'implement' },
     { name: 'review', agent: 'review', on_fail: 'implement' },
-    {
-      name: 'gates',
-      command: gatesCommands,
-      on_fail: 'implement',
-    },
+    ...(gatesCommands.length
+      ? [{ name: 'gates', command: gatesCommands, on_fail: 'implement' }]
+      : []),
     { name: 'ship', agent: 'ship', pr: true },
   ];
 }
@@ -49,7 +47,7 @@ export function factoryYaml(repo, harness, setupCommands, gatesCommands) {
     pipeline: {
       max_iterations: 3,
       step_timeout_minutes: 30,
-      setup: setupCommands,
+      ...(setupCommands.length ? { setup: setupCommands } : {}),
       steps: defaultSteps(gatesCommands),
     },
     pr: {
@@ -63,8 +61,8 @@ export function factoryYaml(repo, harness, setupCommands, gatesCommands) {
 // Único harness con soporte verificado (AGENTS.md, handoff §7.1).
 const HARNESS_VERIFICADO = 'claude';
 
-// Permisos de Claude: allow mínimo (lectura, edición y los gates), deny explícito
-// y denyInsteadOfPrompting para que una ejecución desatendida nunca espere aprobación.
+// Permisos de Claude: allow mínimo (lectura, edición y los gates) y deny explícito.
+// Una ejecución desatendida no espera aprobación gracias a `--permission-prompts none` (adaptador claude).
 export function claudeSettings(gatesCommands = []) {
   const allow = [
     'Read',
@@ -86,7 +84,7 @@ export function claudeSettings(gatesCommands = []) {
     'curl',
     'wget',
   ].map((c) => `Bash(${c}:*)`);
-  return `${JSON.stringify({ permissions: { allow, deny, denyInsteadOfPrompting: true } }, null, 2)}\n`;
+  return `${JSON.stringify({ permissions: { allow, deny } }, null, 2)}\n`;
 }
 
 // Escribe el archivo salvo que ya exista y no haya --force. Devuelve true si lo escribió.
@@ -170,7 +168,13 @@ export async function init(cwd, opts = {}) {
   const setupCommands = splitCommands(setupTexto);
   const gatesCommands = splitCommands(gatesTexto);
   const adaptador = resolver(harness);
-  const agentesDestino = opts.agentsDir || agentDir(harness);
+  // factory solo carga los agentes de la carpeta del harness: otra carpeta quedaría sin uso.
+  const agentesDestino = agentDir(harness);
+  if (opts.agentsDir && posix.normalize(opts.agentsDir) !== agentesDestino) {
+    throw new Error(
+      `--agents solo admite ${agentesDestino}: factory carga los agentes de esa carpeta.`,
+    );
+  }
   const omitidos = [];
 
   if (opts.skillsDir && !existsSync(resolve(cwd, opts.skillsDir))) {

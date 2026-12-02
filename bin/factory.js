@@ -9,7 +9,7 @@ import { labelsCommand } from '../src/labels.js';
 import { runManual } from '../src/run.js';
 
 const USAGE = `Uso:
-  factory init [--harness claude] [--repo owner/repo] [--agents DIR] [--skills DIR] [--force]
+  factory init [--harness claude] [--repo owner/repo] [--setup CMD,...] [--gates CMD,...] [--agents DIR] [--skills DIR] [--force]
   factory start | stop | run
   factory <número> [--force]
   factory <número> --dry-run

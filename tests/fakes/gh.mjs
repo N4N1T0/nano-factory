@@ -94,7 +94,7 @@ function api(path) {
   if (rest[0] === 'contents') contents(rest.slice(1).join('/'));
   if (rest[0] === 'collaborators' && rest[1]) {
     const login = rest[1];
-    if ((state.collaborators ?? []).includes(login)) out({ login, permissions: { push: true } });
+    if ((state.collaborators ?? []).includes(login)) out('');
     notFound(`Could not resolve to a collaborator: ${login}`);
   }
   fail(`fake gh: api no soportada: ${path}`);

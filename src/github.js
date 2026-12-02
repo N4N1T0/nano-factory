@@ -87,5 +87,11 @@ export function userExists(login) {
 }
 
 export function isCollaborator(repo, login) {
-  return ghTry(['api', `repos/${repo}/collaborators/${login}`]).ok;
+  try {
+    gh(['api', `repos/${repo}/collaborators/${login}`]);
+    return true;
+  } catch (err) {
+    if (err instanceof GhError && /404/.test(err.stderr)) return false;
+    throw err;
+  }
 }

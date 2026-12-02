@@ -63,7 +63,7 @@ The tests drive the `factory` binary as a subprocess with fake `gh` and `claude`
 - If a ticket needs a `gh` subcommand the fake does not support, extend `tests/fakes/gh.mjs`.
 - `npm test` must pass on your machine before you open a PR.
 
-External CLI flags (`claude --agent`, `--output-format stream-json`, `codex exec` with stdin, `tools:` in frontmatter) are unconfirmed. Check them with `--help` on the installed version before relying on them, and note the version in the PR.
+External CLI flags are confirmed against the installed versions in [`docs/handoff-diseno.md` §7.1](docs/handoff-diseno.md) (`claude` 2.1.334). `codex exec` with stdin is not installed on the machine, so it stays unverified. Check any flag with `--help` on the installed version before relying on it, and note the version in the PR.
 
 ## Verification
 

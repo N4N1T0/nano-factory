@@ -37,7 +37,7 @@ A minimal npm package that is installed in a GitHub repository and runs in the b
 | Failure without on_fail | A step that fails without `on_fail` (or without `<step>.json`) ends in `factory-failed`. `needs_info` is only valid in triage; in any other step it counts as `fail`. |
 | PR already open | The claim rejects, with a comment, an issue that already has an open PR from `factory/issue-N`. With `--force`, the code runs `push --force-with-lease` and updates that PR instead of opening another. |
 | Fresh base | `git fetch origin <base>` before creating each worktree. |
-| Review does not edit | Agent with read-only `tools:` (unverified) and, after the step, the pipeline compares `git status`: if it changed, the step fails. |
+| Review does not edit | Agent with read-only `tools:` (verified in §7.1) and, after the step, the pipeline compares `git status`: if it changed, the step fails. |
 | Who marks ready | Before the claim, the daemon checks that the actor of the latest `labeled` event for `factory-ready` has write permission. If not, it removes the label and comments. |
 | PR mentions | Configurable in `pr.reviewers`: an explicit list, `auto` (detects bots in `.github/workflows`) or `none`. Validated against the `@user` format. |
 | No GitHub Actions review | The user does not want a review workflow in Actions. Review is done by the agent's `review` step and, optionally, by a bot mentioned in the PR. |
@@ -144,11 +144,34 @@ One file per CLI in `src/harnesses/`. Each adapter declares:
 - `command({ agentName, agentFile, promptFile })`: returns `{ cmd, args, stdin? }` to launch the agent with `spawn` without a shell.
 - `formatLine(line)`: turns the output into readable text for streaming.
 
-- **claude:** native agents and skills. Command `claude -p --verbose --output-format stream-json [--agent NAME] <prompt>`, with the prompt read by Node from `context.md`. Allow/deny permissions in `.claude/settings.json`, without `--dangerously-skip-permissions`. Check that, under `-p`, a denied tool fails rather than hanging.
+- **claude:** native agents and skills. Command `claude -p --verbose --output-format stream-json [--agent NAME] <prompt>`, with the prompt read by Node from `context.md`. Allow/deny permissions in `.claude/settings.json`, without `--dangerously-skip-permissions`. Under `-p` a denied tool is denied and the run continues rather than hanging (see §7.1).
 - **codex:** no native agents or skills. Node concatenates the agent and the prompt and passes them via stdin to `codex exec -`.
 - **custom:** the user writes the command template during `init`. It runs through a shell, so its portability is up to the user.
 
-To check against the installed version: the `--agent`, `--verbose` and `--output-format stream-json` flags of `claude`, and the shape of `codex exec` with stdin. The `tools:` format in agent frontmatter must also be checked.
+### 7.1 Verified facts (issue #4)
+
+Versions tested on 2 December 2026: `claude` (Claude Code) **2.1.334**, `gh` **2.106.0**, Node **v26.12.1**. `codex` is **not installed** on the machine.
+
+**Claude flags** — confirmed against `claude --help`:
+
+- `-p, --print` — print the response and exit (non-interactive).
+- `--agent <agent>` — agent for the current session; overrides the `agent` setting. Resolves a file in `.claude/agents/` by its `name`.
+- `--verbose` — override the verbose setting. **Required** for stream-json: `claude -p --output-format stream-json` without it exits with `Error: When using --print, --output-format=stream-json requires --verbose`.
+- `--output-format <text|json|stream-json>` — only works with `--print`. `stream-json` is newline-delimited JSON.
+
+**Denied tool under `claude -p`** — fails rather than hangs. A `-p` run is non-interactive, so there is no prompt to answer. Since v2.1.302 a `-p` run starts in Manual mode when no permission mode is set, and in Manual mode a call that needs approval is denied. A tool denied in `.claude/settings.json` (`permissions.deny`) therefore fails the tool call, the model receives the denial and continues. In stream-json the denial appears as a `permission_denied` system message and is listed in the final `result.permission_denials`. To guarantee an unattended run never waits on a permission request, pass `--permission-prompts none` (v2.1.259+) or set `permissions.denyInsteadOfPrompting: true` in settings; the step timeout stays as the backstop.
+
+**`tools:` frontmatter format** — agent files (`.claude/agents/*.md`) are Markdown with YAML frontmatter; `name` and `description` are the only required fields. `tools:` is a comma-separated string (e.g. `tools: Read, Glob, Grep`) or a YAML list of tool names; if omitted the agent inherits every tool. To leave an agent read-only, list only the read tools and omit the writers: `tools: Read, Glob, Grep` (no `Edit`, `Write`, `Bash`, `NotebookEdit`). `Bash` can change files, so a read-only agent must not include it. `disallowedTools: Write, Edit` is the denylist alternative, but it leaves `Bash` able to write. `tools:` also accepts `Agent(worker, researcher)` to restrict which subagents can be spawned.
+
+**stream-json event format** — one JSON object per line; the formatter reads:
+
+- `{"type":"system","subtype":"init", ...}` — first event; session metadata (`session_id`, `model`, `tools`, `permissionMode`, `cwd`, `claude_code_version`).
+- `{"type":"assistant","message":{...}, ...}` — assistant turns; text lives in `message.content[]` items with `type: "text"` (tool calls are `type: "tool_use"`). `parent_tool_use_id` is non-null for subagent messages.
+- `{"type":"result","subtype":"success", ...}` — final event; carries `result` (final text), `usage`, `total_cost_usd`, `num_turns`, `duration_ms`, `is_error` and `permission_denials[]`.
+- `{"type":"system","subtype":"permission_denied", ...}` — a denied tool call.
+- `{"type":"stream_event", ...}` — token deltas (`event.delta.text`), only with `--include-partial-messages`.
+
+**codex** — not installed, so `codex exec` with stdin could not be checked. The codex adapter stays `supports: false` until a machine with codex verifies it.
 
 ## 8. CLI commands
 
@@ -219,9 +242,8 @@ Defaults: `factory-ready` (green), `factory-in-progress` (yellow), `factory-need
 
 ## 14. Open work
 
-- Write the code following the tickets in #1 (sub-issues #2–#12). #2 (skeleton, test harness and minimal dry-run) and #3 (preflight and labels) are done.
-- Verify the Claude Code flags, the `tools:` format in agents and how `-p` behaves with denied tools.
-- Verify Codex and other harnesses before treating them as supported.
+- Write the code following the tickets in #1 (sub-issues #2–#12). #2 (skeleton, test harness and minimal dry-run), #3 (preflight and labels) and #4 (verify the CLIs, see §7.1) are done.
+- Verify Codex and other harnesses before treating them as supported (codex not installed; see §7.1).
 - Test the pipeline end to end on a test repo (create it with `gh repo create --private` once the user confirms).
 - Out of scope for v1: concurrency > 1 (with a per-issue log) and reacting to PR comments.
 

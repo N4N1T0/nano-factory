@@ -234,13 +234,17 @@ async function runAgentStep(step, { worktree: wd, execDir, env, harnessName, num
     return { verdict: 'fail', log: `el agente salió con código ${r.code}\n${r.stderr || ''}` };
   }
 
-  // El paso no debe modificar el worktree (review es de solo lectura). Si git status cambió, falla.
-  const statusAfter = git(['status', '--porcelain'], { cwd: wd }).stdout;
-  if (statusAfter !== statusBefore) {
-    return {
-      verdict: 'fail',
-      log: `el paso "${step.name}" modificó el worktree.`,
-    };
+  // El paso review no debe modificar el worktree (es de solo lectura). Si cambió, falla.
+  // Los pasos implement y ship sí pueden escribir (implement deja código; ship escribe
+  // ship.json en el directorio de ejecución, no en el worktree).
+  if (step.name === 'review') {
+    const statusAfter = git(['status', '--porcelain'], { cwd: wd }).stdout;
+    if (statusAfter !== statusBefore) {
+      return {
+        verdict: 'fail',
+        log: `el paso "${step.name}" modificó el worktree.`,
+      };
+    }
   }
 
   const verdict = readVerdict(execDir, step.name);

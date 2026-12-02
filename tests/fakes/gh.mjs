@@ -98,6 +98,39 @@ if (is('issue', 'view')) {
     state.labels.push({ name, color, description });
   }
   out('');
+} else if (is('pr', 'create')) {
+  const repo = flag('-R');
+  const title = flag('--title');
+  const body = flag('--body');
+  const head = flag('--head');
+  const nums = (state.pulls ?? []).map((p) => p.number);
+  const number = nums.length ? Math.max(...nums) + 1 : 1;
+  const [headOwner, headRef] = (head ?? '').split(':');
+  const pull = {
+    number,
+    title: title ?? '',
+    body: body ?? '',
+    state: 'open',
+    head: { ref: headRef ?? head ?? '', repo: headOwner },
+    base: { ref: flag('--base') ?? 'main', repo },
+    url: `https://github.com/${repo}/pull/${number}`,
+    html_url: `https://github.com/${repo}/pull/${number}`,
+  };
+  state.pulls ??= [];
+  state.pulls.push(pull);
+  save();
+  out(JSON.stringify({ number, url: pull.url }));
+} else if (is('pr', 'edit')) {
+  const number = Number(args[2]);
+  const title = flag('--title');
+  const body = flag('--body');
+  state.pulls ??= [];
+  const pull = state.pulls.find((p) => p.number === number);
+  if (!pull) notFound(`Pull request not found: ${number}`);
+  if (title !== undefined) pull.title = title;
+  if (body !== undefined) pull.body = body;
+  save();
+  out('');
 } else if (is('api')) {
   api(args[1]);
 } else {
@@ -130,6 +163,7 @@ function api(path) {
     if ((state.collaborators ?? []).includes(login)) out('');
     notFound(`Could not resolve to a collaborator: ${login}`);
   }
+  if (rest[0] === 'pulls') out(state.pulls ?? []);
   fail(`fake gh: api no soportada: ${path}`);
 }
 

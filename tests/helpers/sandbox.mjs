@@ -63,6 +63,7 @@ export function sandbox(
     labels = [],
     collaborators,
     users,
+    pulls = [],
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-test-'));
@@ -105,6 +106,7 @@ export function sandbox(
         repo: repo ?? { permissions: { push: true } },
         branches,
         labels,
+        pulls,
         files: { ...all },
         collaborators: collabs,
         users: users ?? collabs,

@@ -606,3 +606,264 @@ test('convergencia: review falla una vez, implement corrige y el pipeline sigue'
   assert.equal(r.code, 0, r.stderr);
   assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
 });
+
+test('ship: commit, push, gh pr create, issue pasa a factory-review y se borra el worktree', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'Título', body: 'Cuerpo' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pr: { reviewers: ['@claude'], draft: false },
+      pipeline: {
+        steps: [
+          { name: 'implement', agent: 'implement' },
+          { name: 'review', agent: 'review' },
+          { name: 'ship', agent: 'ship', pr: true },
+        ],
+      },
+    },
+    claude: {
+      implement: { verdict: 'pass', edit: { 'src/feature.js': 'console.log("hola")\n' } },
+      review: { verdict: 'pass' },
+      ship: {
+        verdict: 'pass',
+        extra: {
+          title: 'Añadir feature',
+          body: '## Qué cambia\n\n- feature\n\n## Por qué\n\nCloses #7\n\n@claude',
+        },
+      },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
+  assert.ok(!issueLabels(sb, 7).includes('factory-failed'));
+
+  const writes = sb.ghWrites();
+  assert.ok(
+    writes.some((w) => w[0] === 'pr' && w[1] === 'create'),
+    `esperaba gh pr create, obtuve: ${JSON.stringify(writes)}`,
+  );
+  assert.ok(writes.some((w) => w.some((x) => x.includes('Añadir feature'))));
+  assert.ok(writes.some((w) => w.some((x) => x.includes('Closes #7'))));
+  assert.ok(writes.some((w) => w.some((x) => x.includes('@claude'))));
+  assert.ok(writes.some((w) => w.some((x) => x === '--base') && w.includes('main')));
+
+  // worktree borrado, directorio de ejecución conservado
+  assert.ok(!existsSync(wtDir(sb, 7)), 'el worktree debe borrarse tras publicar la PR');
+  const stamps = execTimestamps(sb, 7);
+  assert.ok(stamps.length >= 1);
+  assert.ok(existsSync(join(executionsDir(sb, 7), stamps[0], 'ship.json')));
+});
+
+test('ship.json sin title termina en factory-failed', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pr: { reviewers: ['@claude'] },
+      pipeline: {
+        steps: [
+          { name: 'implement', agent: 'implement' },
+          { name: 'review', agent: 'review' },
+          { name: 'ship', agent: 'ship', pr: true },
+        ],
+      },
+    },
+    claude: {
+      implement: { verdict: 'pass', edit: { 'src/feature.js': 'x\n' } },
+      review: { verdict: 'pass' },
+      ship: { verdict: 'pass', extra: { body: 'Closes #7\n@claude' } },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
+  const comment = lastComment(sb, 7);
+  assert.ok(comment);
+  assert.match(comment.body, /no tiene `title`/);
+});
+
+test('ship.json sin body termina en factory-failed', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pr: { reviewers: ['@claude'] },
+      pipeline: {
+        steps: [
+          { name: 'implement', agent: 'implement' },
+          { name: 'review', agent: 'review' },
+          { name: 'ship', agent: 'ship', pr: true },
+        ],
+      },
+    },
+    claude: {
+      implement: { verdict: 'pass', edit: { 'src/feature.js': 'x\n' } },
+      review: { verdict: 'pass' },
+      ship: { verdict: 'pass', extra: { title: 'Título' } },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
+  const comment = lastComment(sb, 7);
+  assert.ok(comment);
+  assert.match(comment.body, /no tiene `body`/);
+});
+
+test('ship.json sin Closes #N termina en factory-failed', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pr: { reviewers: ['@claude'] },
+      pipeline: {
+        steps: [
+          { name: 'implement', agent: 'implement' },
+          { name: 'review', agent: 'review' },
+          { name: 'ship', agent: 'ship', pr: true },
+        ],
+      },
+    },
+    claude: {
+      implement: { verdict: 'pass', edit: { 'src/feature.js': 'x\n' } },
+      review: { verdict: 'pass' },
+      ship: { verdict: 'pass', extra: { title: 'T', body: 'cuerpo sin cierre\n@claude' } },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
+  const comment = lastComment(sb, 7);
+  assert.ok(comment);
+  assert.match(comment.body, /Closes #7/);
+});
+
+test('ship.json sin mención configurada termina en factory-failed', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pr: { reviewers: ['@claude'] },
+      pipeline: {
+        steps: [
+          { name: 'implement', agent: 'implement' },
+          { name: 'review', agent: 'review' },
+          { name: 'ship', agent: 'ship', pr: true },
+        ],
+      },
+    },
+    claude: {
+      implement: { verdict: 'pass', edit: { 'src/feature.js': 'x\n' } },
+      review: { verdict: 'pass' },
+      ship: { verdict: 'pass', extra: { title: 'T', body: 'Closes #7\n' } },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
+  const comment = lastComment(sb, 7);
+  assert.ok(comment);
+  assert.match(comment.body, /@claude/);
+});
+
+test('PR ya abierta sin --force se rechaza con comentario y factory-failed', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    pulls: [
+      {
+        number: 3,
+        title: 'Existente',
+        body: 'viejo',
+        head: { ref: 'factory/issue-7' },
+        state: 'open',
+        url: 'https://github.com/acme/widgets/pull/3',
+      },
+    ],
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        steps: [
+          { name: 'implement', agent: 'implement' },
+          { name: 'review', agent: 'review' },
+          { name: 'ship', agent: 'ship', pr: true },
+        ],
+      },
+    },
+    claude: {
+      implement: { verdict: 'pass', edit: { 'src/feature.js': 'x\n' } },
+      review: { verdict: 'pass' },
+      ship: { verdict: 'pass', extra: { title: 'T', body: 'Closes #7\n@claude' } },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
+  assert.ok(!issueLabels(sb, 7).includes('factory-review'));
+  const comment = lastComment(sb, 7);
+  assert.ok(comment);
+  assert.match(comment.body, /ya tiene una PR abierta/);
+});
+
+test('con --force y PR abierta: push --force-with-lease y pr edit, sin crear otra', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    pulls: [
+      {
+        number: 3,
+        title: 'Existente',
+        body: 'viejo',
+        head: { ref: 'factory/issue-7' },
+        state: 'open',
+        url: 'https://github.com/acme/widgets/pull/3',
+      },
+    ],
+    config: {
+      ...BASE_CONFIG,
+      pr: { reviewers: ['@claude'] },
+      pipeline: {
+        steps: [
+          { name: 'implement', agent: 'implement' },
+          { name: 'review', agent: 'review' },
+          { name: 'ship', agent: 'ship', pr: true },
+        ],
+      },
+    },
+    claude: {
+      implement: { verdict: 'pass', edit: { 'src/feature.js': 'x\n' } },
+      review: { verdict: 'pass' },
+      ship: { verdict: 'pass', extra: { title: 'Nuevo título', body: 'Closes #7\n@claude' } },
+    },
+  });
+
+  const r = sb.run(['7', '--force']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
+
+  const writes = sb.ghWrites();
+  assert.ok(
+    writes.some((w) => w[0] === 'pr' && w[1] === 'edit' && w[2] === '3'),
+    `esperaba gh pr edit 3, obtuve: ${JSON.stringify(writes)}`,
+  );
+  assert.ok(!writes.some((w) => w[0] === 'pr' && w[1] === 'create'), 'no debe crear otra PR');
+
+  // el PR existente se actualizó
+  const pulls = sb.ghState().pulls;
+  const p = pulls.find((x) => x.number === 3);
+  assert.ok(p);
+  assert.equal(p.title, 'Nuevo título');
+  assert.match(p.body, /Closes #7/);
+});

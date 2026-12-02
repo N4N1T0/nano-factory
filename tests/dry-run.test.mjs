@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BASE_CONFIG, sandbox } from './helpers/sandbox.mjs';
+import { AGENT_FILES, BASE_CONFIG, CLEAN_FILES, sandbox } from './helpers/sandbox.mjs';
 
 const ISSUE = { 7: { title: 'Añadir botón de exportar', body: 'Exportar a CSV.' } };
-const TEMPLATE = '## Qué cambia\n\n<resumen>\n\n## Por qué\n\nCloses #<N>\n';
 
-test('dry-run muestra el issue, el pipeline por defecto y la plantilla sin escribir en GitHub', (t) => {
-  const sb = sandbox(t, { issues: ISSUE, files: { '.factory/pr-template.md': TEMPLATE } });
+test('dry-run muestra el issue, el pipeline, la plantilla, las menciones y el preflight sin escribir', (t) => {
+  const sb = sandbox(t, { issues: ISSUE, files: CLEAN_FILES });
+
   const r = sb.run(['7', '--dry-run']);
 
   assert.equal(r.code, 0, r.stderr);
@@ -17,6 +17,10 @@ test('dry-run muestra el issue, el pipeline por defecto y la plantilla sin escri
   assert.match(r.stdout, /gates\s+command: npm test\s+\[on_fail → implement\]/);
   assert.match(r.stdout, /ship\s+agent ship\s+\[abre la PR\]/);
   assert.match(r.stdout, /\| ## Qué cambia/);
+  assert.match(r.stdout, /Menciones \(pr\.reviewers\):/);
+  assert.match(r.stdout, /Entrega de la PR \(contexto que recibirá ship\):/);
+  assert.match(r.stdout, /gh autenticado como tester/);
+  assert.match(r.stdout, /Resultado: sin fallos/);
   assert.match(r.stdout, /no se ha cambiado nada/);
   assert.deepEqual(sb.ghWrites(), []);
   assert.deepEqual(sb.claudeCalls(), []);
@@ -27,6 +31,7 @@ test('dry-run muestra el issue, el pipeline por defecto y la plantilla sin escri
 test('dry-run muestra setup, timeouts y pasos propios', (t) => {
   const sb = sandbox(t, {
     issues: ISSUE,
+    files: CLEAN_FILES,
     config: {
       ...BASE_CONFIG,
       pipeline: {
@@ -58,10 +63,11 @@ test('dry-run muestra setup, timeouts y pasos propios', (t) => {
   assert.doesNotMatch(r.stdout, /triage/);
 });
 
-test('dry-run avisa si falta la plantilla de PR', (t) => {
-  const sb = sandbox(t, { issues: ISSUE });
+test('dry-run falla si falta la plantilla de PR en la rama base', (t) => {
+  const sb = sandbox(t, { issues: ISSUE, files: AGENT_FILES });
   const r = sb.run(['7', '--dry-run']);
-  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /falta la plantilla de PR \.factory\/pr-template\.md en la rama base/);
   assert.match(r.stdout, /Plantilla de PR: no existe \.factory\/pr-template\.md/);
 });
 
@@ -78,4 +84,19 @@ test('sin factory.yaml pide ejecutar init', (t) => {
   assert.equal(r.code, 1);
   assert.match(r.stderr, /no existe factory\.yaml.*factory init/);
   assert.deepEqual(sb.ghCalls(), []);
+});
+
+test('dry-run muestra las menciones explícitas con su origen', (t) => {
+  const sb = sandbox(t, {
+    issues: ISSUE,
+    files: CLEAN_FILES,
+    config: { ...BASE_CONFIG, pr: { reviewers: ['@claude', '@copilot'] } },
+    users: ['tester', 'claude', 'copilot'],
+    collaborators: ['tester', 'claude', 'copilot'],
+  });
+  const r = sb.run(['7', '--dry-run']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /@claude\s+← pr\.reviewers/);
+  assert.match(r.stdout, /@copilot\s+← pr\.reviewers/);
+  assert.match(r.stdout, /menciones: @claude, @copilot/);
 });

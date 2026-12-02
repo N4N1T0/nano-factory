@@ -23,6 +23,18 @@ const GIT_ENV = {
 
 export const BASE_CONFIG = { repo: 'acme/widgets' };
 
+// Archivos de los agentes por defecto (harness claude) y la plantilla de PR,
+// para montar un repo donde el preflight pasa sin avisos.
+export const AGENT_FILES = {
+  '.claude/agents/triage.md': 'agente triage\n',
+  '.claude/agents/research.md': 'agente research\n',
+  '.claude/agents/implement.md': 'agente implement\n',
+  '.claude/agents/review.md': 'agente review\n',
+  '.claude/agents/ship.md': 'agente ship\n',
+};
+export const TEMPLATE = '## Qué cambia\n\n<resumen>\n\n## Por qué\n\nCloses #<N>\n';
+export const CLEAN_FILES = { ...AGENT_FILES, '.factory/pr-template.md': TEMPLATE };
+
 /**
  * Crea un sandbox.
  * @param {object} opts
@@ -30,17 +42,34 @@ export const BASE_CONFIG = { repo: 'acme/widgets' };
  * @param {Record<string,string>} opts.files archivos extra en el commit inicial de la rama base
  * @param {Record<string,object>} opts.issues issues del `gh` falso, por número
  * @param {object} opts.claude guion del `claude` falso (ver tests/fakes/claude.mjs)
+ * @param {object} opts.user login del `gh` falso ({ login })
+ * @param {object} opts.repo respuesta de `gh api repos/{repo}` (permisos)
+ * @param {string[]} opts.branches ramas del remoto
+ * @param {object[]} opts.labels labels existentes ({ name, color, description })
+ * @param {string[]} opts.collaborators logins colaboradores del repo
+ * @param {string[]} opts.users logins que existen como usuario en GitHub
  * @param {object} t contexto de node:test, para limpiar al terminar
  */
 export function sandbox(
   t,
-  { config = BASE_CONFIG, files = {}, issues = {}, claude = {}, user } = {},
+  {
+    config = BASE_CONFIG,
+    files = {},
+    issues = {},
+    claude = {},
+    user,
+    repo,
+    branches = ['main'],
+    labels = [],
+    collaborators,
+    users,
+  } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-test-'));
   t?.after(() => rmSync(dir, { recursive: true, force: true }));
 
   const origin = join(dir, 'origin.git');
-  const repo = join(dir, 'repo');
+  const repoDir = join(dir, 'repo');
   const ghState = join(dir, 'gh-state.json');
   const claudeScenario = join(dir, 'claude-scenario.json');
   const claudeLog = join(dir, 'claude-log.jsonl');
@@ -48,26 +77,42 @@ export function sandbox(
   const git = (cwd, ...args) =>
     execFileSync('git', args, { cwd, env: { ...process.env, ...GIT_ENV }, encoding: 'utf8' });
 
-  mkdirSync(repo);
+  mkdirSync(repoDir);
   git(dir, 'init', '-q', '--bare', '-b', 'main', origin);
-  git(repo, 'init', '-q', '-b', 'main');
+  git(repoDir, 'init', '-q', '-b', 'main');
   const all = { ...files };
   if (config !== null)
     all['factory.yaml'] = typeof config === 'string' ? config : stringify(config);
   if (!Object.keys(all).length) all['README.md'] = '# repo de prueba\n';
   for (const [path, content] of Object.entries(all)) {
-    const target = join(repo, path);
+    const target = join(repoDir, path);
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, content);
   }
-  git(repo, 'add', '-A');
-  git(repo, 'commit', '-q', '-m', 'inicial');
-  git(repo, 'remote', 'add', 'origin', origin);
-  git(repo, 'push', '-q', '-u', 'origin', 'main');
+  git(repoDir, 'add', '-A');
+  git(repoDir, 'commit', '-q', '-m', 'inicial');
+  git(repoDir, 'remote', 'add', 'origin', origin);
+  git(repoDir, 'push', '-q', '-u', 'origin', 'main');
 
+  const login = (user ?? { login: 'tester' }).login;
+  const collabs = collaborators ?? [login];
   writeFileSync(
     ghState,
-    JSON.stringify({ issues, user: user ?? { login: 'tester' }, calls: [] }, null, 2),
+    JSON.stringify(
+      {
+        issues,
+        user: user ?? { login: 'tester' },
+        repo: repo ?? { permissions: { push: true } },
+        branches,
+        labels,
+        files: { ...all },
+        collaborators: collabs,
+        users: users ?? collabs,
+        calls: [],
+      },
+      null,
+      2,
+    ),
   );
   writeFileSync(claudeScenario, JSON.stringify(claude, null, 2));
 
@@ -84,14 +129,14 @@ export function sandbox(
 
   return {
     dir,
-    repo,
+    repo: repoDir,
     origin,
     env,
-    git: (...args) => git(repo, ...args),
+    git: (...args) => git(repoDir, ...args),
     /** Lanza `factory <args>` en el repo. Devuelve { code, stdout, stderr }. */
     run(args, { timeout = 60_000 } = {}) {
       const r = spawnSync(process.execPath, [BIN, ...args], {
-        cwd: repo,
+        cwd: repoDir,
         env,
         encoding: 'utf8',
         timeout,

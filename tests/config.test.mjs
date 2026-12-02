@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BASE_CONFIG, sandbox } from './helpers/sandbox.mjs';
+import { BASE_CONFIG, CLEAN_FILES, sandbox } from './helpers/sandbox.mjs';
 
 const ISSUE = { 1: { title: 'x' } };
 
@@ -116,6 +116,7 @@ test('config válida: menciones entre comillas, auto y none', (t) => {
     const sb = sandbox(t, {
       config: { ...BASE_CONFIG, pr: { reviewers, draft: true } },
       issues: ISSUE,
+      files: CLEAN_FILES,
     });
     const r = sb.run(['1', '--dry-run']);
     assert.equal(r.code, 0, r.stderr);

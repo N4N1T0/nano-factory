@@ -180,7 +180,9 @@ factory/
 │   ├── labels.js           (LABEL_SPECS y ensureLabels)
 │   ├── dry.js              (dryRun)
 │   ├── init.js             (wizard de init)
+│   ├── bin.js              (resuelve binarios externos; FACTORY_<NOMBRE>_BIN los sustituye)
 │   └── harnesses/          (index.js, claude.js, codex.js, custom.js)
+├── tests/                  (node:test; una costura: el proceso factory con gh y claude falsos y origin bare; ver tests/README.md)
 └── templates/
     ├── agents/             (triage.md, research.md, implement.md, review.md, ship.md)
     └── pr-template.md

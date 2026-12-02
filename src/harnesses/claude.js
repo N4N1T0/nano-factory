@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs';
 
 export const claude = {
+  verified: true,
   supports: true,
   dirs: { agents: '.claude/agents', skills: '.claude/skills' },
   permissions: '.claude/settings.json',

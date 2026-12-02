@@ -67,13 +67,15 @@ export function sandbox(
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-test-'));
-  t?.after(() => rmSync(dir, { recursive: true, force: true }));
+  // En Windows un proceso huérfano puede seguir usando el directorio un instante: reintenta.
+  t?.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
 
   const origin = join(dir, 'origin.git');
   const repoDir = join(dir, 'repo');
   const ghState = join(dir, 'gh-state.json');
   const claudeScenario = join(dir, 'claude-scenario.json');
   const claudeLog = join(dir, 'claude-log.jsonl');
+  const codexLog = join(dir, 'codex-log.jsonl');
 
   const git = (cwd, ...args) =>
     execFileSync('git', args, { cwd, env: { ...process.env, ...GIT_ENV }, encoding: 'utf8' });
@@ -123,9 +125,11 @@ export function sandbox(
     ...GIT_ENV,
     FACTORY_GH_BIN: join(FAKES, 'gh.mjs'),
     FACTORY_CLAUDE_BIN: join(FAKES, 'claude.mjs'),
+    FACTORY_CODEX_BIN: join(FAKES, 'codex.mjs'),
     FAKE_GH_STATE: ghState,
     FAKE_CLAUDE_SCENARIO: claudeScenario,
     FAKE_CLAUDE_LOG: claudeLog,
+    FAKE_CODEX_LOG: codexLog,
   };
   delete env.FACTORY_DEBUG;
 
@@ -155,16 +159,25 @@ export function sandbox(
       return this.ghCalls().filter(isGhWrite);
     },
     claudeCalls() {
-      try {
-        return readFileSync(claudeLog, 'utf8')
-          .split('\n')
-          .filter(Boolean)
-          .map((l) => JSON.parse(l));
-      } catch {
-        return [];
-      }
+      return readLog(claudeLog);
+    },
+    /** Invocaciones del `codex` falso: args y stdin recibido. */
+    codexCalls() {
+      return readLog(codexLog);
     },
   };
+}
+
+// Lee un registro JSONL de un doble; sin registro, lista vacía.
+function readLog(file) {
+  try {
+    return readFileSync(file, 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => JSON.parse(l));
+  } catch {
+    return [];
+  }
 }
 
 /** ¿Esta llamada a `gh` cambia algo en GitHub? */

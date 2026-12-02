@@ -31,7 +31,7 @@ A minimal npm package that is installed in a GitHub repository and runs in the b
 | Clean-up | On success the local worktree is deleted; the branch stays on the remote and the execution directory is kept. On failure the worktree is kept. |
 | .gitignore | `init` adds `.factory/*` and `!.factory/pr-template.md`. |
 | PR comments | Out of scope for v1. After `factory-review`, the human iterates by hand. |
-| Platforms | Windows, macOS and Linux. Agents are launched with `spawn` without a shell: `command()` returns `{ cmd, args }` and Node reads the prompt (argument or stdin). `command` steps and `setup` use the system shell. |
+| Platforms | Windows, macOS and Linux. Agents are launched with `spawn` without a shell (exception: `custom`, whose template runs through the shell): `command()` returns `{ cmd, args }` and Node reads the prompt (argument or stdin). `command` steps and `setup` use the system shell. |
 | External binaries | `gh`, `claude`, etc. are looked up on the `PATH`. `FACTORY_<NAME>_BIN` overrides one; if it points to a `.js`/`.mjs`/`.cjs` script it is run with Node. This is how the tests inject their fakes on every platform. |
 | Timeout | `pipeline.step_timeout_minutes` (30 by default), overridable per step with `timeout_minutes`. When it runs out the process is killed and the step counts as `fail`. |
 | Failure without on_fail | A step that fails without `on_fail` (or without `<step>.json`) ends in `factory-failed`. `needs_info` is only valid in triage; in any other step it counts as `fail`. |
@@ -41,6 +41,7 @@ A minimal npm package that is installed in a GitHub repository and runs in the b
 | Who marks ready | Before the claim, the daemon checks that the actor of the latest `labeled` event for `factory-ready` has write permission. If not, it removes the label and comments. |
 | PR mentions | Configurable in `pr.reviewers`: an explicit list, `auto` (detects bots in `.github/workflows`) or `none`. Validated against the `@user` format. |
 | No GitHub Actions review | The user does not want a review workflow in Actions. Review is done by the agent's `review` step and, optionally, by a bot mentioned in the PR. |
+| Unverified harnesses | `init` accepts `codex` and `custom` with a warning. Preflight and dry-run also warn (a warning, not a failure). `custom` needs `harness_command` in factory.yaml, a shell template with `{agent}` and `{prompt_file}`, each substituted in double quotes. `codex` keeps its agents in `.codex/agents/` (committed on the base branch, like the Claude ones). Stdin is closed after writing it, so the prompt reaches the agent. |
 | Dry-run | Implemented (#2): shows the issue, the plan and the template without changing anything. Mentions with their source, the ship context block and the preflight arrive with #3. Never touches labels or worktrees, and never runs agents. |
 
 ## 3. Issue lifecycle
@@ -146,7 +147,7 @@ One file per CLI in `src/harnesses/`. Each adapter declares:
 
 - **claude:** native agents and skills. Command `claude -p --verbose --output-format stream-json [--agent NAME] <prompt>`, with the prompt read by Node from `context.md`. Allow/deny permissions in `.claude/settings.json`, without `--dangerously-skip-permissions`. Under `-p` a denied tool is denied and the run continues rather than hanging (see §7.1).
 - **codex:** no native agents or skills. Node concatenates the agent and the prompt and passes them via stdin to `codex exec -`.
-- **custom:** the user writes the command template during `init`. It runs through a shell, so its portability is up to the user.
+- **custom:** the user writes the command template during `init` (or in `harness_command`). It runs through a shell, so its portability is up to the user. Placeholders: `{agent}` and `{prompt_file}`. Output is shown as is, with no formatter.
 
 ### 7.1 Verified facts (issue #4)
 
@@ -177,7 +178,7 @@ Versions tested on 2 December 2026: `claude` (Claude Code) **2.1.334**, `gh` **2
 
 | Command | What it does |
 | --- | --- |
-| `factory init [--harness claude] [--repo owner/repo] [--agents DIR] [--skills DIR] [--force]` | Asks for harness, repo, and test and lint commands. Copies agents (and skills, if any), generates permissions, writes factory.yaml, copies the PR template to .factory/pr-template.md, adds `.factory/*` and `!.factory/pr-template.md` to `.gitignore` and creates any missing labels. Finally says what to commit. |
+| `factory init [--harness claude\|codex\|custom] [--repo owner/repo] [--command PLANTILLA] [--agents DIR] [--skills DIR] [--force]` | Asks for harness, repo, and test and lint commands (and, for `custom`, the command template). Copies agents (and skills, if any), generates permissions, writes factory.yaml, copies the PR template to .factory/pr-template.md, adds `.factory/*` and `!.factory/pr-template.md` to `.gitignore` and creates any missing labels. Finally says what to commit. |
 | `factory start` | Runs the preflight. If it fails, it does not start. If it passes, it launches the daemon in the background, which on start-up ensures labels and recovers orphaned issues. |
 | `factory stop` | Sends SIGTERM to the saved PID and deletes the PID file. |
 | `factory run` | Daemon in the foreground. |

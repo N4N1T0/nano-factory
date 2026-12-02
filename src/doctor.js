@@ -9,13 +9,21 @@ import {
   repoInfo,
   userExists,
 } from './github.js';
-import { agentDir } from './harnesses/index.js';
+import { harness as adapterFor, agentDir } from './harnesses/index.js';
 import { resolveReviewers } from './pr.js';
 
 export function preflight(config) {
   const checks = [];
   const repo = config.repo;
   const base = config.base;
+
+  // Un harness sin verificar funciona, pero su comportamiento no está probado: se avisa.
+  if (adapterFor(config.harness)?.verified === false) {
+    checks.push({
+      status: 'warn',
+      text: `harness ${config.harness} sin verificar: su comportamiento no está probado`,
+    });
+  }
 
   run(
     checks,

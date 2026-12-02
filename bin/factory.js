@@ -9,7 +9,7 @@ import { labelsCommand } from '../src/labels.js';
 import { runManual } from '../src/run.js';
 
 const USAGE = `Uso:
-  factory init [--harness claude] [--repo owner/repo] [--setup CMD,...] [--gates CMD,...] [--agents DIR] [--skills DIR] [--force]
+  factory init [--harness claude|codex|custom] [--repo owner/repo] [--setup CMD,...] [--gates CMD,...] [--command PLANTILLA] [--agents DIR] [--skills DIR] [--force]
   factory start | stop | run
   factory <número> [--force]
   factory <número> --dry-run
@@ -47,9 +47,13 @@ function initMensaje(r) {
   lineas.push(`  - ${r.configFile}`);
   for (const a of r.creados) lineas.push(`  - ${a}`);
   for (const s of r.skills ?? []) lineas.push(`  - ${s}`);
-  if (r.settingsCreado) lineas.push(`  - .claude/settings.json`);
+  if (r.settingsCreado) lineas.push(`  - ${r.settingsRuta}`);
   if (r.templateCreado) lineas.push(`  - .factory/pr-template.md`);
   if (r.gitignoreModificado) lineas.push(`  - .gitignore`);
+  if (r.sinVerificar)
+    lineas.push(
+      `Aviso: harness ${r.harness} sin verificar; su comportamiento no está probado. Revísalo antes de confiar en él.`,
+    );
   if (r.omitidos?.length)
     lineas.push(
       `Ya existían y no se han tocado (usa --force para sobrescribir): ${r.omitidos.join(', ')}`,
@@ -130,7 +134,17 @@ async function main(argv) {
   if (command === 'init') {
     const unknown = [...flags].filter(
       (f) =>
-        !['harness', 'repo', 'agents', 'skills', 'setup', 'gates', 'force', 'help'].includes(f),
+        ![
+          'harness',
+          'repo',
+          'agents',
+          'skills',
+          'setup',
+          'gates',
+          'command',
+          'force',
+          'help',
+        ].includes(f),
     );
     if (unknown.length || rest.length || flags.has('help')) {
       console.error(
@@ -146,6 +160,7 @@ async function main(argv) {
         skillsDir: flagValues.get('skills'),
         setup: flagValues.get('setup'),
         gates: flagValues.get('gates'),
+        command: flagValues.get('command'),
         force: flags.has('force'),
       });
       console.log(initMensaje(resultado));

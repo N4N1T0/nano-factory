@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { test } from 'node:test';
 import { AGENT_FILES, BASE_CONFIG, sandbox, TEMPLATE } from './helpers/sandbox.mjs';
 
@@ -318,4 +318,210 @@ test('factory <n> --dry-run sigue funcionando sin cambios', (t) => {
   assert.match(r.stdout, /Dry-run del issue #7/);
   assert.deepEqual(sb.ghWrites(), []);
   assert.deepEqual(issueLabels(sb, 7), []);
+});
+
+test('paso agent con veredicto pass avanza y termina en factory-review', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        steps: [{ name: 'triage', agent: 'triage' }],
+      },
+    },
+    claude: { triage: { verdict: 'pass' } },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
+});
+
+test('paso agent con veredicto fail termina en factory-failed', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        steps: [{ name: 'triage', agent: 'triage' }],
+      },
+    },
+    claude: { triage: { verdict: 'fail' } },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
+});
+
+test('paso agent triage con needs_info deja factory-needs-info y comentario', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        steps: [{ name: 'triage', agent: 'triage' }],
+      },
+    },
+    claude: { triage: { verdict: 'needs_info' } },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-needs-info']);
+  const comment = lastComment(sb, 7);
+  assert.ok(comment);
+  assert.match(comment.body, /necesita más información/);
+});
+
+test('paso agent sin .json cuenta como fallo', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        steps: [{ name: 'triage', agent: 'triage' }],
+      },
+    },
+    claude: { triage: { missing: true } },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
+});
+
+test('paso agent con timeout se mata y falla', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        step_timeout_minutes: 0.01,
+        steps: [{ name: 'triage', agent: 'triage' }],
+      },
+    },
+    claude: { triage: { hang: true } },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
+});
+
+test('salida de agente se muestra con prefijo #N [paso]', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        steps: [{ name: 'triage', agent: 'triage' }],
+      },
+    },
+    claude: { triage: { verdict: 'pass' } },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /#7 \[triage\]/);
+});
+
+test('se pasa --permission-prompts none a claude', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        steps: [{ name: 'triage', agent: 'triage' }],
+      },
+    },
+    claude: { triage: { verdict: 'pass' } },
+  });
+
+  sb.run(['7']);
+  const calls = sb.claudeCalls();
+  assert.ok(calls.length > 0, 'esperaba al menos una llamada a claude');
+  assert.ok(calls[0].args.includes('--permission-prompts'));
+  assert.ok(calls[0].args.includes('none'));
+});
+
+test('se exportan las variables FACTORY_* al agente', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        steps: [{ name: 'triage', agent: 'triage' }],
+      },
+    },
+    claude: { triage: { verdict: 'pass' } },
+  });
+
+  sb.run(['7']);
+  const calls = sb.claudeCalls();
+  assert.ok(calls.length > 0, 'esperaba al menos una llamada a claude');
+  assert.equal(calls[0].env.FACTORY_ISSUE, '7');
+  assert.ok(calls[0].env.FACTORY_RUN_DIR.includes(`executions${sep}7`));
+  assert.equal(calls[0].env.FACTORY_BRANCH, 'factory/issue-7');
+  assert.ok(calls[0].env.FACTORY_PROMPT_FILE.endsWith('context.md'));
+});
+
+test('se escribe context.md antes de cada paso agent con datos del issue', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'Título del issue', body: 'Cuerpo del issue' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        steps: [{ name: 'triage', agent: 'triage' }],
+      },
+    },
+    claude: { triage: { verdict: 'pass' } },
+  });
+
+  sb.run(['7']);
+  const stamps = execTimestamps(sb, 7);
+  assert.ok(stamps.length >= 1);
+  const execDir = join(executionsDir(sb, 7), stamps[0]);
+  const context = readFileSync(join(execDir, 'context.md'), 'utf8');
+  assert.match(context, /# Contexto del paso `triage`/);
+  assert.match(context, /Directorio de artefactos:/);
+  assert.match(context, /Título del issue/);
+  assert.match(context, /Cuerpo del issue/);
+});
+
+test('paso agent con on_fail vuelve atrás y agota max_iterations', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        max_iterations: 2,
+        steps: [
+          { name: 'ok', agent: 'ok' },
+          { name: 'fail', agent: 'fail', on_fail: 'ok' },
+        ],
+      },
+    },
+    claude: {
+      ok: { verdict: 'pass' },
+      fail: { verdict: 'fail' },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
+  const comment = lastComment(sb, 7);
+  assert.ok(comment);
+  assert.match(comment.body, /agotaron las vueltas/);
 });

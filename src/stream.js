@@ -15,7 +15,8 @@ export class StepTimeoutError extends Error {
 // Ejecuta `cmd` con `args` y emite cada línea de salida (stdout y stderr)
 // con el prefijo dado. Devuelve { code, stdout, stderr, timedOut }.
 // Si `timeoutMs` se agota, mata el proceso y timedOut = true.
-export function spawnStream({ cmd, args = [], cwd, env, prefix, timeoutMs, onLine }) {
+// Si se pasa `stdin`, se escribe en la entrada estándar y se cierra.
+export function spawnStream({ cmd, args = [], cwd, env, prefix, timeoutMs, onLine, stdin }) {
   return new Promise((resolve) => {
     let stdout = '';
     let stderr = '';
@@ -29,7 +30,7 @@ export function spawnStream({ cmd, args = [], cwd, env, prefix, timeoutMs, onLin
       }
     };
 
-    const child = spawn(cmd, args, { cwd, env, encoding: 'utf8' });
+    const child = spawn(cmd, args, { cwd, env, encoding: 'utf8', input: stdin });
 
     const onData = (_stream, name, chunk) => {
       const text = chunk.toString();

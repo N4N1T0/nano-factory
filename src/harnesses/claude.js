@@ -1,17 +1,32 @@
 // Adaptador del harness Claude Code.
 // Comandos y formateo de salida (stream-json → texto). Ver docs/handoff-diseno.md §7.1.
 
+import { readFileSync } from 'node:fs';
+
 export const claude = {
   supports: true,
   dirs: { agents: '.claude/agents', skills: '.claude/skills' },
   permissions: '.claude/settings.json',
 
-  // Devuelve { cmd, args } para lanzar el agente con spawn (sin shell).
-  // El prompt se lee por Node desde context.md (FACTORY_PROMPT_FILE).
-  command({ agentName }) {
+  // Devuelve { cmd, args, stdin } para lanzar el agente con spawn (sin shell).
+  // El prompt se lee desde promptFile (context.md) y se envía por stdin a `claude -p`.
+  // `--permission-prompts none` garantiza que una ejecución desatendida nunca
+  // quede esperando una aprobación de herramienta (§7.1).
+  command({ agentName, promptFile }) {
+    const prompt = readFileSync(promptFile, 'utf8');
     return {
       cmd: 'claude',
-      args: ['-p', '--verbose', '--output-format', 'stream-json', '--agent', agentName],
+      args: [
+        '-p',
+        '--verbose',
+        '--output-format',
+        'stream-json',
+        '--agent',
+        agentName,
+        '--permission-prompts',
+        'none',
+      ],
+      stdin: prompt,
     };
   },
 

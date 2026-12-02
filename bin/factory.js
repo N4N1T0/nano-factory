@@ -26,7 +26,7 @@ function parseArgs(argv) {
   return { command: positional[0], rest: positional.slice(1), flags };
 }
 
-function main(argv) {
+async function main(argv) {
   const { command, rest, flags } = parseArgs(argv);
 
   if (!command || command === 'help' || flags.has('help')) {
@@ -68,7 +68,7 @@ function main(argv) {
       return dryRun(config, number, { cwd }) ? 0 : 1;
     }
     try {
-      runManual(config, number, { force: flags.has('force') });
+      await runManual(config, number, { force: flags.has('force') });
       console.log(`Factory del issue #${number} completada.`);
       return 0;
     } catch (err) {
@@ -81,9 +81,12 @@ function main(argv) {
   return 1;
 }
 
-try {
-  process.exitCode = main(process.argv.slice(2));
-} catch (err) {
-  console.error(process.env.FACTORY_DEBUG ? err.stack : err.message);
-  process.exitCode = 1;
-}
+main(process.argv.slice(2)).then(
+  (code) => {
+    process.exitCode = code;
+  },
+  (err) => {
+    console.error(process.env.FACTORY_DEBUG ? err.stack : err.message);
+    process.exitCode = 1;
+  },
+);

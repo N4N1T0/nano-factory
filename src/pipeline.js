@@ -16,7 +16,7 @@ import {
 import { resolve } from 'node:path';
 import { binCommand } from './bin.js';
 import { harness } from './harnesses/index.js';
-import { branchFor } from './pr.js';
+import { branchFor, resolveReviewers } from './pr.js';
 import { spawnStream } from './stream.js';
 
 export class PipelineError extends Error {
@@ -338,7 +338,7 @@ export async function processIssue(config, issue, { force } = {}) {
           base: config.base,
           template: config.pr.template,
           draft: config.pr.draft,
-          reviewers: [],
+          reviewers: resolveReviewers(config, { base: config.base }).map((r) => r.mention),
         }
       : null;
     writeContextFile(execDir, issue, artefacts, step, prBlock);

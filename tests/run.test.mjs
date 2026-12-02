@@ -657,6 +657,50 @@ test('ship: commit, push, gh pr create, issue pasa a factory-review y se borra e
   assert.ok(existsSync(join(executionsDir(sb, 7), stamps[0], 'ship.json')));
 });
 
+test('el paso ship recibe en context.md el bloque de entrega con las menciones', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'Título', body: 'Cuerpo' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pr: { reviewers: ['@claude'], draft: false },
+      pipeline: {
+        steps: [
+          { name: 'implement', agent: 'implement' },
+          { name: 'review', agent: 'review' },
+          { name: 'ship', agent: 'ship', pr: true },
+        ],
+      },
+    },
+    claude: {
+      implement: { verdict: 'pass', edit: { 'src/feature.js': 'console.log("hola")\n' } },
+      review: { verdict: 'pass' },
+      ship: {
+        verdict: 'pass',
+        extra: {
+          title: 'Añadir feature',
+          body: '## Qué cambia\n\n- feature\n\n## Por qué\n\nCloses #7\n\n@claude',
+        },
+      },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+
+  const stamps = execTimestamps(sb, 7);
+  assert.ok(stamps.length >= 1);
+  const execDir = join(executionsDir(sb, 7), stamps[0]);
+  const context = readFileSync(join(execDir, 'context.md'), 'utf8');
+
+  assert.match(context, /## Entrega de la PR/);
+  assert.match(context, /- rama: factory\/issue-7/);
+  assert.match(context, /- base: main/);
+  assert.match(context, /- plantilla: \.factory\/pr-template\.md/);
+  assert.match(context, /- draft: false/);
+  assert.match(context, /- menciones: @claude/);
+});
+
 test('ship.json sin title termina en factory-failed', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },

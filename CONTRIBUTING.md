@@ -15,7 +15,7 @@ Work is split into tickets under [#1](https://github.com/N4N1T0/nano-factory/iss
 
 ## Ground rules
 
-- **Minimal.** Node >= 20, ESM, `yaml` as the only dependency. Ask in an issue before adding another.
+- **Minimal.** Node >= 20, ESM, `yaml` as the only runtime dependency. Dev tooling (Biome, simple-git-hooks, lint-staged) lives in `devDependencies`. Ask in an issue before adding another of either.
 - **GitHub only via the `gh` CLI.** No SDK and no token handling of our own.
 - **State only in GitHub labels.** Nothing on disk beyond `.factory/`.
 - **Ship:** the agent drafts the PR; commit, push and `gh pr create` are code ([ADR 0001](docs/adr/0001-ship-redacta-codigo-publica.md)).
@@ -36,11 +36,24 @@ Work is split into tickets under [#1](https://github.com/N4N1T0/nano-factory/iss
 ```bash
 git clone https://github.com/N4N1T0/nano-factory.git
 cd nano-factory
-npm install
+npm install   # also installs the pre-commit hook
 npm test
 ```
 
 You need Node.js >= 20 and git. `gh` and `claude` are only needed for manual verification against a real repo; the tests use fakes.
+
+## Lint and format
+
+[Biome](https://biomejs.dev/) lints and formats JavaScript and JSON (Markdown is left alone). Style: two spaces, single quotes, semicolons, trailing commas, 100 columns. Settings are in `biome.json` and `.editorconfig`.
+
+| Script | What it does |
+| --- | --- |
+| `npm run check` | Lint and format check, as CI runs it. |
+| `npm run check:fix` | Applies safe fixes and formats. |
+| `npm run lint` | Lint only. |
+| `npm run format` | Format only. |
+
+`npm install` sets up a pre-commit hook (simple-git-hooks + lint-staged) that runs `biome check --write` on staged files. If the hook is missing, run `npx simple-git-hooks`.
 
 ## Tests
 
@@ -56,7 +69,7 @@ External CLI flags (`claude --agent`, `--output-format stream-json`, `codex exec
 
 A change is done when:
 
-1. `npm test` passes.
+1. `npm test` and `npm run check` pass. CI runs both on every PR, with the tests on Ubuntu, Windows and macOS.
 2. `factory <number> --dry-run` passes against a test repo.
 3. If it touches the pipeline, a real issue goes through the cycle to `factory-review` or the expected failure.
 

@@ -15,7 +15,12 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "lint": "biome lint .",
+    "format": "biome format --write .",
+    "check": "biome check .",
+    "check:fix": "biome check --write .",
+    "prepare": "simple-git-hooks"
   },
   "repository": {
     "type": "git",
@@ -23,5 +28,16 @@
   },
   "dependencies": {
     "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "lint-staged": "17.6.3",
+    "simple-git-hooks": "2.14.0"
+  },
+  "simple-git-hooks": {
+    "pre-commit": "npx lint-staged"
+  },
+  "lint-staged": {
+    "*.{js,mjs,json}": "biome check --write --no-errors-on-unmatched --files-ignore-unknown=true"
   }
 }

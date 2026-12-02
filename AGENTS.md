@@ -17,7 +17,7 @@ If you change a design decision, update the handoff in the same change.
 
 ## Constraints
 
-- **Minimal:** Node >= 20, ESM (`type: module`), `yaml` as the only dependency. Ask before adding another.
+- **Minimal:** Node >= 20, ESM (`type: module`), `yaml` as the only runtime dependency; dev tooling (Biome, simple-git-hooks, lint-staged) in `devDependencies`. Ask before adding another of either.
 - **GitHub only via the `gh` CLI.** No SDK and no token handling of our own.
 - **State only in GitHub labels.** No database and no state files beyond `.factory/` (PID, log, locks, worktrees, execution artefacts).
 - **Ship:** the agent only drafts the PR; commit, push and `gh pr create` are code. The user's decision. No review workflow in GitHub Actions.
@@ -27,7 +27,7 @@ If you change a design decision, update the handoff in the same change.
 
 ## Verification
 
-`npm test` must pass. Tests go through a single seam, the `factory` process (see `tests/README.md`).
+`npm test` and `npm run check` (Biome) must pass; CI runs both on every PR. Tests go through a single seam, the `factory` process (see `tests/README.md`).
 
 External CLI flags (`claude --agent`, `--verbose`, `--output-format stream-json`, `codex exec` with stdin, `tools:` in frontmatter) are unconfirmed: check them with `--help` on the installed version before relying on them.
 

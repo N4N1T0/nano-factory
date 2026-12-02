@@ -95,3 +95,52 @@ export function isCollaborator(repo, login) {
     throw err;
   }
 }
+
+// Lista los issues abiertos con un label dado.
+export function listByLabel(config, labelName) {
+  const out = gh([
+    'issue',
+    'list',
+    '--repo',
+    config.repo,
+    '--label',
+    labelName,
+    '--json',
+    'number,title,body',
+  ]);
+  if (!out.trim()) return [];
+  try {
+    return JSON.parse(out);
+  } catch {
+    return [];
+  }
+}
+
+// Lista los issues abiertos con el label `factory-ready` (o el label configurado).
+export function listReady(config) {
+  return listByLabel(config, config.labels.ready);
+}
+
+// ¿Tiene permiso de escritura quien puso el label `labelName` en el issue?
+// Busca el último evento `labeled` con ese label y comprueba si el actor
+// es colaborador del repo (implica al menos lectura; se acepta como "puede marcar ready").
+export function labelActorCanWrite(repo, number, labelName) {
+  const events = ghJson(['api', `repos/${repo}/issues/${number}/events`]);
+  if (!Array.isArray(events)) return false;
+
+  const labeled = events
+    .filter((e) => e.event === 'labeled' && e.label?.name === labelName)
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  if (labeled.length === 0) return false;
+
+  const actor = labeled[0].actor?.login;
+  if (!actor) return false;
+
+  try {
+    gh(['api', `repos/${repo}/collaborators/${actor}`]);
+    return true;
+  } catch (err) {
+    if (err instanceof GhError && /404/.test(err.stderr)) return false;
+    throw err;
+  }
+}

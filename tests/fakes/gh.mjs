@@ -42,7 +42,25 @@ const is = (...prefix) => prefix.every((p, i) => args[i] === p);
 
 const notFound = (msg) => fail(`gh: ${msg} (HTTP 404)`);
 
-if (is('issue', 'view')) {
+if (is('issue', 'list')) {
+  const label = flag('--label');
+  const json = flag('--json');
+  const fields = json ? json.split(',') : null;
+  const list = Object.entries(state.issues ?? {}).map(([n, issue]) => ({
+    number: Number(n),
+    ...issue,
+  }));
+  const filtered = label
+    ? list.filter((i) => (i.labels ?? []).some((l) => l.name.toLowerCase() === label.toLowerCase()))
+    : list;
+  out(
+    JSON.stringify(
+      filtered.map((i) =>
+        pick({ number: i.number, title: i.title ?? '', body: i.body ?? '', ...i }, fields),
+      ),
+    ),
+  );
+} else if (is('issue', 'view')) {
   const n = args[2];
   const issue = state.issues?.[n];
   if (!issue)
@@ -164,6 +182,19 @@ function api(path) {
     notFound(`Could not resolve to a collaborator: ${login}`);
   }
   if (rest[0] === 'pulls') out(state.pulls ?? []);
+  if (rest[0] === 'issues' && rest[1] && rest[2] === 'events') {
+    const n = rest[1];
+    const issue = state.issues?.[n];
+    if (!issue) notFound(`Could not resolve to an issue with the number of ${n}.`);
+    const actor = state.user?.login ?? 'tester';
+    const events = (issue.labels ?? []).map((l) => ({
+      event: 'labeled',
+      label: { name: l.name },
+      actor: { login: actor },
+      created_at: new Date().toISOString(),
+    }));
+    out(events);
+  }
   fail(`fake gh: api no soportada: ${path}`);
 }
 

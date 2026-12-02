@@ -16,7 +16,7 @@ export function lockFile(workdir, number) {
 }
 
 // Devuelve true si el proceso con ese PID sigue vivo.
-function pidAlive(pid) {
+export function pidAlive(pid) {
   try {
     process.kill(pid, 0);
     return true;

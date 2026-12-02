@@ -1,0 +1,373 @@
+// Pipeline de un issue: worktree, setup, bucle de pasos con on_fail,
+// context.md, variables FACTORY_* y finalización (factory-review / factory-failed).
+// Los pasos `command` se ejecutan en la shell del sistema. Los pasos `agent`
+// se lanzan a través del adaptador del harness (spawn sin shell).
+
+import { spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { resolve } from 'node:path';
+import { harness } from './harnesses/index.js';
+import { branchFor } from './pr.js';
+
+export class PipelineError extends Error {
+  constructor(message, { log, keepWorktree = true } = {}) {
+    super(message);
+    this.name = 'PipelineError';
+    this.log = log ?? '';
+    this.keepWorktree = keepWorktree ?? true;
+  }
+}
+
+const GIT_ENV = {
+  GIT_AUTHOR_NAME: 'factory',
+  GIT_AUTHOR_EMAIL: 'factory@example.invalid',
+  GIT_COMMITTER_NAME: 'factory',
+  GIT_COMMITTER_EMAIL: 'factory@example.invalid',
+  GIT_CONFIG_NOSYSTEM: '1',
+};
+
+function git(args, { cwd = process.cwd() } = {}) {
+  const r = spawnSync('git', args, {
+    cwd,
+    env: { ...process.env, ...GIT_ENV },
+    encoding: 'utf8',
+  });
+  if (r.error) throw r.error;
+  return { code: r.status, stdout: r.stdout || '', stderr: r.stderr || '' };
+}
+
+function timestamp() {
+  return new Date().toISOString().replace(/[:.]/g, '-').replace(/T/, '-').slice(0, 19); // 2026-12-02-12-00-00
+}
+
+// Directorio del worktree del issue.
+export function worktreeDirPath(workdir, number) {
+  return resolve(workdir, `issue-${number}`);
+}
+
+// Directorio de ejecución: .factory/work/executions/<N>/<timestamp>.
+export function execDirPath(workdir, number) {
+  return resolve(workdir, 'executions', String(number), timestamp());
+}
+
+function writeContextFile(execDir, issue, earlierArtefacts, step, prBlock) {
+  const lines = [];
+  lines.push(`# Contexto del paso \`${step.name}\``);
+  lines.push('');
+  lines.push(`Directorio de artefactos: ${execDir}`);
+  lines.push('');
+  lines.push(`## Issue #${issue.number}`);
+  lines.push(issue.title || '');
+  lines.push('');
+  lines.push(issue.body || '');
+  if (issue.comments?.length) {
+    lines.push('');
+    lines.push('## Comentarios');
+    for (const c of issue.comments) {
+      lines.push(`- ${c.body ?? ''}`);
+    }
+  }
+  if (earlierArtefacts.length) {
+    lines.push('');
+    lines.push('## Artefactos previos');
+    for (const a of earlierArtefacts) {
+      lines.push(`### ${a.name}`);
+      lines.push(a.content);
+    }
+  }
+  if (prBlock) {
+    lines.push('');
+    lines.push('## Entrega de la PR');
+    lines.push(`- issue: #${prBlock.issue}`);
+    lines.push(`- rama: ${prBlock.branch}`);
+    lines.push(`- base: ${prBlock.base}`);
+    lines.push(`- plantilla: ${prBlock.template}`);
+    lines.push(`- draft: ${prBlock.draft}`);
+    lines.push(`- menciones: ${prBlock.reviewers.join(', ') || '(ninguna)'}`);
+  }
+  writeFileSync(joinPath(execDir, 'context.md'), `${lines.join('\n')}\n`);
+}
+
+function joinPath(...parts) {
+  return resolve(...parts);
+}
+
+// Lista los artefactos previos (.json, .md, .log) de una ejecución, salvo el contexto actual.
+function earlierArtefacts(execDir) {
+  const out = [];
+  if (!existsSync(execDir)) return out;
+  for (const name of readdirSync(execDir)) {
+    if (name === 'context.md') continue;
+    const p = joinPath(execDir, name);
+    const content = readFileSync(p, 'utf8');
+    out.push({ name, content });
+  }
+  return out;
+}
+
+function readVerdict(execDir, stepName) {
+  const file = joinPath(execDir, `${stepName}.json`);
+  if (!existsSync(file)) return null;
+  try {
+    const data = JSON.parse(readFileSync(file, 'utf8'));
+    if (data && typeof data.verdict === 'string') return data.verdict;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function runShellCommand(command, { cwd, env, timeoutMs }) {
+  const r = spawnSync(command, [], {
+    shell: true,
+    cwd,
+    env,
+    encoding: 'utf8',
+    timeout: timeoutMs,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return {
+    code: r.status === null ? -1 : r.status,
+    stdout: r.stdout || '',
+    stderr: r.stderr || '',
+    timedOut: r.status === null && !!r.signal,
+    signal: r.signal,
+  };
+}
+
+function runCommandStep(step, { worktree: wd, execDir, env }) {
+  const lines = [];
+  for (const command of step.command) {
+    const r = runShellCommand(command, {
+      cwd: wd,
+      env,
+      timeoutMs: step.timeout_minutes * 60 * 1000,
+    });
+    lines.push(`$ ${command}`);
+    if (r.stdout) lines.push(r.stdout);
+    if (r.stderr) lines.push(`[stderr]\n${r.stderr}`);
+    if (r.code !== 0) {
+      lines.push(`código de salida: ${r.code}`);
+      const log = lines.join('\n');
+      writeFileSync(joinPath(execDir, `${step.name}.log`), `${log}\n`);
+      return { verdict: 'fail', log, timedOut: r.timedOut };
+    }
+  }
+  // Si el paso pasa, se borra cualquier .log previo del mismo paso.
+  const logFile = joinPath(execDir, `${step.name}.log`);
+  if (existsSync(logFile)) {
+    try {
+      unlinkSync(logFile);
+    } catch {
+      // mejor esfuerzo
+    }
+  }
+  return { verdict: 'pass', log: '' };
+}
+
+function runAgentStep(step, { worktree: wd, execDir, env, harnessName }) {
+  const adapter = harness(harnessName);
+  if (!adapter?.command) {
+    return {
+      verdict: 'fail',
+      log: `no hay comando de agente para el harness "${harnessName ?? 'claude'}"`,
+    };
+  }
+
+  const { cmd, args } = adapter.command({
+    agentName: step.agent,
+    agentFile: `${step.agent}.md`,
+    promptFile: 'context.md',
+  });
+
+  const r = spawnSync(cmd, args, {
+    cwd: wd,
+    env,
+    encoding: 'utf8',
+    timeout: step.timeout_minutes * 60 * 1000,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+
+  if (r.status === null && r.signal) {
+    return {
+      verdict: 'fail',
+      log: `el paso "${step.name}" superó el tiempo de espera`,
+      timedOut: true,
+    };
+  }
+  if (r.code !== 0) {
+    return { verdict: 'fail', log: `el agente salió con código ${r.code}\n${r.stderr || ''}` };
+  }
+
+  const verdict = readVerdict(execDir, step.name);
+  if (verdict === null) {
+    return { verdict: 'fail', log: `el paso "${step.name}" no escribió "${step.name}.json"` };
+  }
+  return { verdict };
+}
+
+export function processIssue(config, issue, { force } = {}) {
+  const workdir = resolve(config.workdir);
+  const number = issue.number;
+  const wtd = worktreeDirPath(workdir, number);
+  const execDir = execDirPath(workdir, number);
+  mkdirSync(execDir, { recursive: true });
+
+  const env = {
+    ...process.env,
+    FACTORY_ISSUE: String(number),
+    FACTORY_RUN_DIR: execDir,
+    FACTORY_BRANCH: branchFor(number),
+    FACTORY_PROMPT_FILE: joinPath(execDir, 'context.md'),
+  };
+
+  // 1. Worktree (limpiar si --force).
+  if (force) {
+    // git no permite borrar la rama mientras un worktree la esté usando, así que
+    // primero se quita el worktree y luego la rama.
+    git(['worktree', 'remove', '--force', wtd], { cwd: process.cwd() });
+    try {
+      rmSync(wtd, { recursive: true, force: true });
+    } catch {
+      // mejor esfuerzo
+    }
+    try {
+      git(['branch', '-D', branchFor(number)], { cwd: process.cwd() });
+    } catch {
+      // mejor esfuerzo (puede no existir)
+    }
+  }
+
+  const fetch = git(['fetch', 'origin', config.base]);
+  if (fetch.code !== 0) {
+    throw new PipelineError(`no se pudo hacer fetch de origin/${config.base}`, {
+      log: fetch.stderr,
+    });
+  }
+
+  const wt = git(['worktree', 'add', wtd, '-b', branchFor(number), `origin/${config.base}`]);
+  if (wt.code !== 0) {
+    throw new PipelineError(`no se pudo crear el worktree para el issue ${number}`, {
+      log: wt.stderr,
+    });
+  }
+
+  // 2. Setup.
+  const setupLog = [];
+  for (const command of config.pipeline.setup) {
+    const r = runShellCommand(command, {
+      cwd: wtd,
+      env,
+      timeoutMs: config.pipeline.step_timeout_minutes * 60 * 1000,
+    });
+    if (r.stdout) setupLog.push(`$ ${command}\n${r.stdout}`);
+    if (r.stderr) setupLog.push(`$ ${command}\n[stderr]\n${r.stderr}`);
+    if (r.code !== 0) {
+      return {
+        outcome: 'failed',
+        log: setupLog.join('\n'),
+        worktreeDir: wtd,
+        execDir,
+        keepWorktree: true,
+      };
+    }
+  }
+
+  // 3. Bucle de pasos.
+  const steps = config.pipeline.steps;
+  const maxIterations = config.pipeline.max_iterations;
+  let stepIndex = 0;
+  let loopBacks = 0; // vueltas on_fail contadas por issue, no por paso
+
+  while (stepIndex < steps.length) {
+    const step = steps[stepIndex];
+
+    const artefacts = earlierArtefacts(execDir);
+    const prBlock = step.pr
+      ? {
+          issue: number,
+          branch: branchFor(number),
+          base: config.base,
+          template: config.pr.template,
+          draft: config.pr.draft,
+          reviewers: [],
+        }
+      : null;
+    writeContextFile(execDir, issue, artefacts, step, prBlock);
+
+    let result;
+    if (step.type === 'command') {
+      result = runCommandStep(step, { worktree: wtd, execDir, env });
+    } else {
+      result = runAgentStep(step, {
+        worktree: wtd,
+        execDir,
+        env,
+        issue,
+        harnessName: config.harness,
+      });
+    }
+
+    if (result.verdict === 'pass') {
+      stepIndex++;
+      continue;
+    }
+
+    if (result.verdict === 'needs_info') {
+      if (step.name === 'triage') {
+        return {
+          outcome: 'needs_info',
+          log: `el paso "${step.name}" solicitó más información (needs_info)`,
+          worktreeDir: wtd,
+          execDir,
+          keepWorktree: true,
+        };
+      }
+    }
+
+    // Fallo (o needs_info fuera de triage → se trata como fallo).
+    if (step.on_fail) {
+      if (loopBacks >= maxIterations) {
+        return {
+          outcome: 'failed',
+          log: `se agotaron las vueltas (max_iterations: ${maxIterations})`,
+          worktreeDir: wtd,
+          execDir,
+          keepWorktree: true,
+        };
+      }
+      loopBacks++;
+      stepIndex = steps.findIndex((s) => s.name === step.on_fail);
+      continue;
+    }
+
+    return {
+      outcome: 'failed',
+      log: result.log || `el paso "${step.name}" falló`,
+      worktreeDir: wtd,
+      execDir,
+      keepWorktree: true,
+      timedOut: result.timedOut,
+    };
+  }
+
+  // Todos los pasos pasaron.
+  if (!steps.some((s) => s.pr)) {
+    git(['worktree', 'remove', '--force', wtd], { cwd: process.cwd() });
+    try {
+      rmSync(wtd, { recursive: true, force: true });
+    } catch {
+      // mejor esfuerzo
+    }
+    return { outcome: 'review', worktreeDir: wtd, execDir, keepWorktree: false };
+  }
+  return { outcome: 'ship', worktreeDir: wtd, execDir, keepWorktree: false };
+}

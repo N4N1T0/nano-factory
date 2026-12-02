@@ -29,6 +29,13 @@ const flag = (name) => {
   const i = args.indexOf(name);
   return i === -1 ? undefined : args[i + 1];
 };
+const flagAll = (name) => {
+  const vals = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === name) vals.push(args[i + 1]);
+  }
+  return vals.length ? vals : null;
+};
 const pick = (obj, fields) =>
   fields ? Object.fromEntries(fields.split(',').map((f) => [f, obj[f] ?? null])) : obj;
 const is = (...prefix) => prefix.every((p, i) => args[i] === p);
@@ -56,6 +63,32 @@ if (is('issue', 'view')) {
       flag('--json'),
     ),
   );
+} else if (is('issue', 'edit')) {
+  const n = args[2];
+  const issue = state.issues?.[n];
+  if (!issue) fail(`GraphQL: Could not resolve to an issue with the number of ${n}.`);
+  issue.labels ??= [];
+  const removeLabels = (flagAll('--remove-label') ?? []).map((l) => l.toLowerCase());
+  const addLabels = flagAll('--add-label') ?? [];
+  issue.labels = issue.labels.filter((l) => !removeLabels.includes(l.name.toLowerCase()));
+  for (const l of addLabels) {
+    if (!issue.labels.some((x) => x.name.toLowerCase() === l.toLowerCase())) {
+      issue.labels.push({ name: l });
+    }
+  }
+  save();
+  out('');
+} else if (is('issue', 'comment')) {
+  const n = args[2];
+  const issue = state.issues?.[n];
+  if (!issue) fail(`GraphQL: Could not resolve to an issue with the number of ${n}.`);
+  issue.comments ??= [];
+  const body = flag('--body');
+  if (body !== undefined) {
+    issue.comments.push({ body, author: { login: state.user?.login ?? 'tester' } });
+  }
+  save();
+  out('');
 } else if (is('label', 'create')) {
   const name = args[2];
   const color = flag('--color');

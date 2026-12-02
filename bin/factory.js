@@ -4,6 +4,7 @@
 import { loadConfig } from '../src/config.js';
 import { runDaemon, startDaemon, stopDaemon } from '../src/daemon.js';
 import { dryRun } from '../src/dry.js';
+import { init } from '../src/init.js';
 import { labelsCommand } from '../src/labels.js';
 import { runManual } from '../src/run.js';
 
@@ -15,20 +16,55 @@ const USAGE = `Uso:
   factory labels [--dry-run]
   factory help`;
 
-const NOT_YET = new Set(['init']);
+const NOT_YET = new Set();
 
 function parseArgs(argv) {
   const flags = new Set();
+  const flagValues = new Map();
   const positional = [];
-  for (const a of argv) {
-    if (a.startsWith('--')) flags.add(a.slice(2));
-    else positional.push(a);
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith('--')) {
+      const eq = a.indexOf('=');
+      if (eq !== -1) {
+        flags.add(a.slice(2, eq));
+        flagValues.set(a.slice(2, eq), a.slice(eq + 1));
+      } else if (i + 1 < argv.length && !argv[i + 1].startsWith('--')) {
+        flags.add(a.slice(2));
+        flagValues.set(a.slice(2), argv[++i]);
+      } else {
+        flags.add(a.slice(2));
+      }
+    } else {
+      positional.push(a);
+    }
   }
-  return { command: positional[0], rest: positional.slice(1), flags };
+  return { command: positional[0], rest: positional.slice(1), flags, flagValues };
+}
+
+function initMensaje(r) {
+  const lineas = ['factory init listo. Quieres commitear:'];
+  lineas.push(`  - ${r.configFile}`);
+  for (const a of r.creados) lineas.push(`  - ${a}`);
+  for (const s of r.skills ?? []) lineas.push(`  - ${s}`);
+  if (r.settingsCreado) lineas.push(`  - .claude/settings.json`);
+  if (r.templateCreado) lineas.push(`  - .factory/pr-template.md`);
+  if (r.gitignoreModificado) lineas.push(`  - .gitignore`);
+  if (r.omitidos?.length)
+    lineas.push(
+      `Ya existían y no se han tocado (usa --force para sobrescribir): ${r.omitidos.join(', ')}`,
+    );
+  if (r.labelsCreados.length)
+    lineas.push(`Labels creados en GitHub: ${r.labelsCreados.join(', ')}`);
+  if (r.labelsError)
+    lineas.push(`No se pudieron crear los labels (${r.labelsError}). Ejecuta \`factory labels\`.`);
+  lineas.push('');
+  lineas.push('Luego ejecuta `factory start` para arrancar el daemon.');
+  return lineas.join('\n');
 }
 
 async function main(argv) {
-  const { command, rest, flags } = parseArgs(argv);
+  const { command, rest, flags, flagValues } = parseArgs(argv);
 
   if (!command || command === 'help' || flags.has('help')) {
     console.log(USAGE);
@@ -89,6 +125,35 @@ async function main(argv) {
     const config = loadConfig(cwd);
     labelsCommand(config, { dry: flags.has('dry-run') });
     return 0;
+  }
+
+  if (command === 'init') {
+    const unknown = [...flags].filter(
+      (f) =>
+        !['harness', 'repo', 'agents', 'skills', 'setup', 'gates', 'force', 'help'].includes(f),
+    );
+    if (unknown.length || rest.length || flags.has('help')) {
+      console.error(
+        `Argumentos no válidos: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
+      );
+      return 1;
+    }
+    try {
+      const resultado = await init(cwd, {
+        harness: flagValues.get('harness'),
+        repo: flagValues.get('repo'),
+        agentsDir: flagValues.get('agents'),
+        skillsDir: flagValues.get('skills'),
+        setup: flagValues.get('setup'),
+        gates: flagValues.get('gates'),
+        force: flags.has('force'),
+      });
+      console.log(initMensaje(resultado));
+      return 0;
+    } catch (err) {
+      console.error(process.env.FACTORY_DEBUG ? err.stack : err.message);
+      return 1;
+    }
   }
 
   if (/^\d+$/.test(command)) {

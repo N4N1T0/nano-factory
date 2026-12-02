@@ -2,7 +2,7 @@
 
 A minimal npm package that turns GitHub issues into pull requests. You install it in a repository and it runs in the background as a daemon: every 60 seconds it looks for issues labelled `factory-ready` and runs a deterministic pipeline of steps on each one. Steps that need judgement are carried out by AI agents you define, inside whichever harness you use (for example Claude Code).
 
-> **Status:** early development. Only `factory <number> --dry-run` works so far; the rest is being built ticket by ticket (#1). The full design is in [`docs/handoff-diseno.md`](docs/handoff-diseno.md) and the vocabulary in [`GLOSSARY.md`](GLOSSARY.md). The CLI's messages are in Spanish.
+> **Status:** early development. Only `factory <number> --dry-run` works so far; the rest is being built ticket by ticket ([#1](https://github.com/N4N1T0/nano-factory/issues/1)). The full design is in [`docs/handoff-diseno.md`](docs/handoff-diseno.md) and the vocabulary in [`GLOSSARY.md`](GLOSSARY.md). The CLI's messages are in Spanish.
 
 ## How it works
 
@@ -100,6 +100,12 @@ npm test
 ```
 
 The tests drive the `factory` binary as a subprocess with fake `gh` and `claude` and a local bare `origin`. See [`tests/README.md`](tests/README.md).
+
+## Contributing
+
+Contributions are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a PR: it covers the design documents to read first, the ground rules (one dependency, GitHub only via `gh`, state only in labels), languages, tests and how a change is verified. Open tickets live under [#1](https://github.com/N4N1T0/nano-factory/issues/1).
+
+Use the issue templates for bugs, feature requests and tickets. Report security problems privately as described in [`SECURITY.md`](SECURITY.md).
 
 ## Security and limitations
 

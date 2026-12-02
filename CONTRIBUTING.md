@@ -1,0 +1,88 @@
+# Contributing to nano-factory
+
+Thanks for helping. nano-factory is small on purpose, so most of this guide is about keeping it that way.
+
+## Before you start
+
+Read these first:
+
+- [`docs/handoff-diseno.md`](docs/handoff-diseno.md): the design. §2 lists decisions already taken, §5 the pipeline ↔ agents contract, §9 the package structure and §14 the open work.
+- [`GLOSSARY.md`](GLOSSARY.md): the vocabulary (step, execution, loop-back, verdict, claim, orphaned issue). Use these words in code, issues and PRs.
+- [`docs/adr/`](docs/adr/): architecture decision records.
+- [`AGENTS.md`](AGENTS.md): the rules AI agents follow in this repo. They apply to humans too.
+
+Work is split into tickets under [#1](https://github.com/N4N1T0/nano-factory/issues/1). Pick an open ticket or open an issue before writing code for anything non-trivial, so we can agree on the approach first.
+
+## Ground rules
+
+- **Minimal.** Node >= 20, ESM, `yaml` as the only dependency. Ask in an issue before adding another.
+- **GitHub only via the `gh` CLI.** No SDK and no token handling of our own.
+- **State only in GitHub labels.** Nothing on disk beyond `.factory/`.
+- **Ship:** the agent drafts the PR; commit, push and `gh pr create` are code ([ADR 0001](docs/adr/0001-ship-redacta-codigo-publica.md)).
+- **Design decisions in §2 are closed.** To reopen one, open an issue explaining why. If your change alters a design decision, update the handoff in the same PR.
+- **Label and agent names** do not change without the maintainer's agreement.
+- **Dry-run** never touches labels, worktrees or agents.
+
+## Languages
+
+| What | Language |
+| --- | --- |
+| Markdown documentation | British English |
+| Code, comments and CLI messages | Spanish |
+| Issues and PRs | English or Spanish |
+
+## Development setup
+
+```bash
+git clone https://github.com/N4N1T0/nano-factory.git
+cd nano-factory
+npm install
+npm test
+```
+
+You need Node.js >= 20 and git. `gh` and `claude` are only needed for manual verification against a real repo; the tests use fakes.
+
+## Tests
+
+The tests drive the `factory` binary as a subprocess with fake `gh` and `claude` and a local bare `origin`. They never import modules from `src/`. See [`tests/README.md`](tests/README.md) for the sandbox helper and the fakes.
+
+- Every behaviour change comes with a test that goes through the `factory` process.
+- If a ticket needs a `gh` subcommand the fake does not support, extend `tests/fakes/gh.mjs`.
+- `npm test` must pass on your machine before you open a PR.
+
+External CLI flags (`claude --agent`, `--output-format stream-json`, `codex exec` with stdin, `tools:` in frontmatter) are unconfirmed. Check them with `--help` on the installed version before relying on them, and note the version in the PR.
+
+## Verification
+
+A change is done when:
+
+1. `npm test` passes.
+2. `factory <number> --dry-run` passes against a test repo.
+3. If it touches the pipeline, a real issue goes through the cycle to `factory-review` or the expected failure.
+
+Say in the PR which of these you ran.
+
+## Branches and commits
+
+- Branch from `main`. Name it after the ticket, e.g. `ticket-3-preflight`.
+- Do not use the `factory/` prefix: those branches belong to the daemon.
+- Commit messages use [Conventional Commits](https://www.conventionalcommits.org/) prefixes: `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`.
+- Keep each PR to one ticket. Small PRs get reviewed faster.
+
+## Pull requests
+
+Open the PR against `main` and fill in the template. It asks for:
+
+- What changes and why, with `Closes #N` for the ticket.
+- How you verified it (see above).
+- Whether the handoff, README or glossary needed updating.
+
+## Reporting bugs and requesting features
+
+Use the issue templates. For bugs, include the output of `factory <number> --dry-run`, the relevant part of `.factory/factory.log` and your versions of Node, `gh` and the harness. Remove tokens and private repo names before pasting.
+
+Security problems go through [`SECURITY.md`](SECURITY.md), not public issues.
+
+## Labels on this repo
+
+nano-factory's own labels (`factory-ready`, `factory-in-progress` and so on) may be used on this repository to dogfood the tool. Only maintainers add `factory-ready`; please do not add it yourself.

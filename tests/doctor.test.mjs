@@ -22,6 +22,15 @@ test('preflight falla si la rama base no existe', (t) => {
   assert.match(r.stdout, /la rama base main no existe/);
 });
 
+test('preflight falla si falta .gitattributes en la rama base', (t) => {
+  const files = { ...CLEAN_FILES };
+  delete files['.gitattributes'];
+  const sb = sandbox(t, { issues: ISSUE, files });
+  const r = sb.run(['7', '--dry-run']);
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /falta \.gitattributes en la rama base/);
+});
+
 test('preflight avisa si faltan labels pero no falla', (t) => {
   const sb = sandbox(t, {
     issues: ISSUE,

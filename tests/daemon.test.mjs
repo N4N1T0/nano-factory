@@ -2,9 +2,13 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { AGENT_FILES, BASE_CONFIG, sandbox, TEMPLATE } from './helpers/sandbox.mjs';
+import { AGENT_FILES, BASE_CONFIG, GITATTRIBUTES, sandbox, TEMPLATE } from './helpers/sandbox.mjs';
 
-const FILES = { ...AGENT_FILES, '.factory/pr-template.md': TEMPLATE };
+const FILES = {
+  ...AGENT_FILES,
+  '.factory/pr-template.md': TEMPLATE,
+  '.gitattributes': GITATTRIBUTES,
+};
 
 test('factory start con preflight fallido sale con 1 y no crea PID', (t) => {
   const sb = sandbox(t, {

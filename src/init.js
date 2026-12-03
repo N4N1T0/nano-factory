@@ -1,7 +1,7 @@
 // Wizard `factory init`: deja un repo listo para `factory start`.
 // Pide harness, repo, comandos de setup, gates y, con `custom`, la plantilla de comando;
 // escribe factory.yaml, copia los agentes por defecto, genera los permisos de Claude,
-// copia la plantilla de PR, actualiza .gitignore y crea los labels que faltan.
+// copia la plantilla de PR, actualiza .gitignore, escribe .gitattributes y crea los labels que faltan.
 
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
@@ -22,6 +22,10 @@ const PR_TEMPLATE = join(TEMPLATES_DIR, 'pr-template.md');
 const GITIGNORE_ADDITIONS = ['.factory/*', '!.factory/pr-template.md'];
 
 const PR_TEMPLATE_DEST = '.factory/pr-template.md';
+
+// Fin de línea fijo: el repo guarda LF y el checkout lo respeta aunque core.autocrlf=true (issue #39).
+const GITATTRIBUTES_DEST = '.gitattributes';
+const GITATTRIBUTES_CONTENIDO = '* text=auto eol=lf\n';
 
 // Harness que se propone si no se responde nada.
 const HARNESS_POR_DEFECTO = 'claude';
@@ -270,6 +274,14 @@ export async function init(cwd, opts = {}) {
   // 6. .gitignore (idempotente).
   const gitignoreModificado = actualizarGitignore(cwd);
 
+  // 6b. .gitattributes (sin --force no se sobrescribe uno distinto).
+  const gitattributesCreado = escribirArchivo(
+    join(cwd, GITATTRIBUTES_DEST),
+    GITATTRIBUTES_CONTENIDO,
+    force,
+  );
+  if (!gitattributesCreado) omitidos.push(GITATTRIBUTES_DEST);
+
   // 7. Labels que faltan en GitHub. Si no se pueden crear, se avisa sin deshacer lo escrito.
   let labelsCreados = [];
   let labelsError = null;
@@ -293,6 +305,7 @@ export async function init(cwd, opts = {}) {
     settingsRuta: adaptador.permissions,
     templateCreado,
     gitignoreModificado,
+    gitattributesCreado,
     labelsCreados,
     labelsError,
     agentsDir: agentesDestino,

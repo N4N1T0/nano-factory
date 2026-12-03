@@ -77,6 +77,16 @@ export function preflight(config) {
     (err) => `no se pudo comprobar la plantilla de PR: ${err.message}`,
   );
 
+  // Sin .gitattributes en la base, los worktrees no lo ven y el fin de línea no queda fijado.
+  run(
+    checks,
+    () =>
+      readBaseFile(repo, '.gitattributes', base) !== null
+        ? { status: 'ok', text: '.gitattributes en la rama base' }
+        : { status: 'fail', text: 'falta .gitattributes en la rama base' },
+    (err) => `no se pudo comprobar .gitattributes: ${err.message}`,
+  );
+
   const dir = agentDir(config.harness);
   if (dir) {
     run(

@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
-import { BASE_CONFIG, sandbox, TEMPLATE } from './helpers/sandbox.mjs';
+import { BASE_CONFIG, GITATTRIBUTES, sandbox, TEMPLATE } from './helpers/sandbox.mjs';
 
 const FAKE_CUSTOM = join(dirname(fileURLToPath(import.meta.url)), 'fakes', 'custom-agent.mjs');
 
@@ -15,6 +15,7 @@ const FAKE_CUSTOM = join(dirname(fileURLToPath(import.meta.url)), 'fakes', 'cust
 const CODEX_FILES = {
   '.codex/agents/build.md': 'AGENTE build\n',
   '.factory/pr-template.md': TEMPLATE,
+  '.gitattributes': GITATTRIBUTES,
 };
 
 function lee(sb, ruta) {
@@ -148,7 +149,7 @@ test('un agente custom que supera el timeout termina el paso como fallo y no blo
       pipeline: { steps: [{ name: 'build', agent: 'build', timeout_minutes: 0.02 }] },
     },
     issues: { 7: { title: 'T', body: 'B' } },
-    files: { '.factory/pr-template.md': TEMPLATE },
+    files: { '.factory/pr-template.md': TEMPLATE, '.gitattributes': GITATTRIBUTES },
   });
   const inicio = Date.now();
   const r = sb.run(['7']);
@@ -174,7 +175,11 @@ test('dry-run no avisa de harness sin verificar con claude', (t) => {
   const sb = sandbox(t, {
     config: { ...BASE_CONFIG, harness: 'claude' },
     issues: { 7: { title: 'T', body: 'B' } },
-    files: { '.claude/agents/build.md': 'x\n', '.factory/pr-template.md': TEMPLATE },
+    files: {
+      '.claude/agents/build.md': 'x\n',
+      '.factory/pr-template.md': TEMPLATE,
+      '.gitattributes': GITATTRIBUTES,
+    },
   });
   const r = sb.run(['7', '--dry-run']);
   assert.doesNotMatch(r.stdout, /sin verificar/);
@@ -215,7 +220,7 @@ test('custom ejecuta la plantilla con la shell, sustituye {agent} y {prompt_file
       pipeline: { steps: [{ name: 'build', agent: 'build' }] },
     },
     issues: { 7: { title: 'T', body: 'B' } },
-    files: { '.factory/pr-template.md': TEMPLATE },
+    files: { '.factory/pr-template.md': TEMPLATE, '.gitattributes': GITATTRIBUTES },
   });
   const r = sb.run(['7']);
   assert.equal(r.code, 0, r.stderr);

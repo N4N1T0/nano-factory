@@ -39,7 +39,7 @@ factory-review (success)  |  factory-failed (error, with comment and log)
 
 ```bash
 factory init                # wizard: harness, repo, gates; copies agents and PR template, creates labels
-git add factory.yaml .gitignore .factory/pr-template.md .claude/ && git commit   # must be on the base branch
+git add factory.yaml .gitignore .gitattributes .factory/pr-template.md .claude/ && git commit   # must be on the base branch
 factory start               # preflight + background daemon
 factory stop
 ```

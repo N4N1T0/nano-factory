@@ -475,6 +475,29 @@ test('se pasa --permission-prompts none a claude', (t) => {
   assert.ok(calls[0].args.includes('none'));
 });
 
+test('el allow de .claude/settings.json del worktree se pasa a claude con --allowedTools', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: {
+      ...FILES,
+      '.claude/settings.json': '{"permissions":{"allow":["Read","Edit","Bash(npm test:*)"]}}\n',
+    },
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        steps: [{ name: 'triage', agent: 'triage' }],
+      },
+    },
+    claude: { triage: { verdict: 'pass' } },
+  });
+
+  sb.run(['7']);
+  const args = sb.claudeCalls()[0].args;
+  const i = args.indexOf('--allowedTools');
+  assert.notEqual(i, -1, 'esperaba --allowedTools');
+  assert.equal(args[i + 1], 'Read,Edit,Bash(npm test:*)');
+});
+
 test('se exportan las variables FACTORY_* al agente', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },

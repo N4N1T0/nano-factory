@@ -1,7 +1,16 @@
 // Adaptador del harness Claude Code.
 // Comandos y formateo de salida (stream-json → texto). Ver docs/handoff-diseno.md §7.1.
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+
+// Herramientas permitidas en permissions.allow del fichero de permisos del worktree.
+// Se pasan a claude por --allowedTools: no dependen de que el workspace sea de confianza
+// (una carpeta no confiada hace que Claude ignore su .claude/settings.json).
+function allowedTools(permissionsFile) {
+  if (!permissionsFile || !existsSync(permissionsFile)) return [];
+  const allow = JSON.parse(readFileSync(permissionsFile, 'utf8'))?.permissions?.allow;
+  return Array.isArray(allow) ? allow : [];
+}
 
 export const claude = {
   verified: true,
@@ -13,8 +22,9 @@ export const claude = {
   // El prompt se lee desde promptFile (context.md) y se envía por stdin a `claude -p`.
   // `--permission-prompts none` garantiza que una ejecución desatendida nunca
   // quede esperando una aprobación de herramienta (§7.1).
-  command({ agentName, promptFile }) {
+  command({ agentName, promptFile, permissionsFile }) {
     const prompt = readFileSync(promptFile, 'utf8');
+    const tools = allowedTools(permissionsFile);
     return {
       cmd: 'claude',
       args: [
@@ -26,6 +36,7 @@ export const claude = {
         agentName,
         '--permission-prompts',
         'none',
+        ...(tools.length ? ['--allowedTools', tools.join(',')] : []),
       ],
       stdin: prompt,
     };

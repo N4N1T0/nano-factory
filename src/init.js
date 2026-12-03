@@ -63,7 +63,8 @@ export function factoryYaml(repo, harness, setupCommands, gatesCommands, harness
   });
 }
 
-// Permisos de Claude: allow mínimo (lectura, edición y los gates) y deny explícito.
+// Permisos de Claude: allow mínimo (lectura, edición, git de solo lectura y los gates) y deny explícito.
+// git de solo lectura deja a review comprobar el alcance del diff; commit, push y reset siguen denegados.
 // Una ejecución desatendida no espera aprobación gracias a `--permission-prompts none` (adaptador claude).
 export function claudeSettings(gatesCommands = []) {
   const allow = [
@@ -72,6 +73,10 @@ export function claudeSettings(gatesCommands = []) {
     'Grep',
     'Edit',
     'Write',
+    'Bash(git diff:*)',
+    'Bash(git status:*)',
+    'Bash(git log:*)',
+    'Bash(git show:*)',
     ...gatesCommands.map((c) => `Bash(${c}:*)`),
   ];
   const deny = [

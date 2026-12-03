@@ -211,6 +211,7 @@ async function runAgentStep(
       agentName: step.agent,
       agentFile: agentesDir ? joinPath(wd, agentesDir, `${step.agent}.md`) : null,
       promptFile: joinPath(execDir, 'context.md'),
+      permissionsFile: adapter.permissions ? joinPath(wd, adapter.permissions) : null,
       template: harnessCommand,
     });
   } catch (err) {

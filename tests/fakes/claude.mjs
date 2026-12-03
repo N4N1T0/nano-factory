@@ -10,7 +10,9 @@
 //   "missing": true,                             // no escribe el JSON
 //   "hang": true,                                // no termina nunca (timeout)
 //   "edit": { "ruta": "contenido" },             // escribe archivos en el cwd (worktree)
-//   "exit": 0                                    // código de salida
+//   "exit": 0,                                   // código de salida
+//   "stream": [ { ... }, ... ],                  // eventos stream-json extra, tal cual
+//   "text": "..."                                // texto final del agente (evento assistant)
 // }
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -46,6 +48,12 @@ const action = (Array.isArray(entry) ? entry[Math.min(count, entry.length - 1)] 
 };
 
 process.stdout.write(`${JSON.stringify({ type: 'system', subtype: 'init', agent })}\n`);
+for (const event of action.stream ?? []) process.stdout.write(`${JSON.stringify(event)}\n`);
+if (action.text !== undefined) {
+  process.stdout.write(
+    `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: action.text }] } })}\n`,
+  );
+}
 
 for (const [path, content] of Object.entries(action.edit ?? {})) {
   const target = join(process.cwd(), path);

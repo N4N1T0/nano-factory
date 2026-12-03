@@ -233,6 +233,7 @@ async function runAgentStep(
     timeoutMs: step.timeout_minutes * 60 * 1000,
     onLine: (line) => {
       const formatted = adapter.formatLine ? adapter.formatLine(line) : line;
+      if (formatted === null) return; // el formateador oculta la línea
       process.stdout.write(`${prefix} ${formatted}\n`);
     },
   });

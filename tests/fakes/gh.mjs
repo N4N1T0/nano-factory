@@ -25,6 +25,35 @@ const fail = (msg, code = 1) => {
   process.stderr.write(`${msg}\n`);
   process.exit(code);
 };
+
+// Contrato de la `gh` real (flags y campos de --json) generado por
+// tests/fixtures/regenerar-gh.mjs. Lo que no figure aquí, el `gh` real no lo admite.
+const CONTRATO = new URL('../fixtures/gh-2.106.0.json', import.meta.url);
+const { comandos } = JSON.parse(readFileSync(CONTRATO, 'utf8'));
+
+// Comprueba las flags y los campos de --json contra el contrato, como haría `gh`.
+// Una flag que toma valor consume el token siguiente, así que un valor que empieza
+// por `-` (p. ej. --body "- item") no se toma por flag.
+function validarContrato(argv) {
+  const clave = [argv.slice(0, 2).join(' '), argv[0]].find((c) => comandos[c]);
+  if (!clave) return; // fuera del contrato: lo resuelve el despacho de abajo
+  const { flags, json } = comandos[clave];
+  for (let i = clave.split(' ').length; i < argv.length; i++) {
+    const token = argv[i];
+    if (!token.startsWith('-') || token === '-') continue;
+    const eq = token.indexOf('=');
+    const nombre = eq === -1 ? token : token.slice(0, eq);
+    if (!Object.hasOwn(flags, nombre)) fail(`unknown flag: ${nombre}`);
+    let valor = eq === -1 ? undefined : token.slice(eq + 1);
+    if (flags[nombre] && valor === undefined) valor = argv[++i];
+    if (nombre === '--json' && json) {
+      for (const campo of String(valor ?? '').split(',')) {
+        if (!json.includes(campo)) fail(`Unknown JSON field: "${campo}"`);
+      }
+    }
+  }
+}
+validarContrato(args);
 const flag = (name) => {
   const i = args.indexOf(name);
   return i === -1 ? undefined : args[i + 1];

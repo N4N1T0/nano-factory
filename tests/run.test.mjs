@@ -948,6 +948,9 @@ test('con --force y PR abierta: push --force-with-lease y pr edit, sin crear otr
     writes.some((w) => w[0] === 'pr' && w[1] === 'edit' && w[2] === '3'),
     `esperaba gh pr edit 3, obtuve: ${JSON.stringify(writes)}`,
   );
+  // gh pr edit solo admite --add-reviewer (no --reviewer)
+  const edit = writes.find((w) => w[0] === 'pr' && w[1] === 'edit');
+  assert.ok(edit.includes('--add-reviewer') && !edit.includes('--reviewer'), edit.join(' '));
   assert.ok(!writes.some((w) => w[0] === 'pr' && w[1] === 'create'), 'no debe crear otra PR');
 
   // el PR existente se actualizó

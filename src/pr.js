@@ -123,11 +123,11 @@ export function openPr(config, issue, ship, { worktreeDir, force = false } = {})
   if (push.code !== 0) throw new Error(`no se pudo hacer push: ${push.stderr}`);
 
   const reviewers = resolveReviewers(config, { base: config.base });
-  const reviewerArgs = reviewers.flatMap((r) => ['--reviewer', r.mention]);
-
   const existente = prAbierta(config, number);
 
   if (existente) {
+    // `gh pr edit` no admite --reviewer: usa --add-reviewer (solo añade).
+    const addReviewerArgs = reviewers.flatMap((r) => ['--add-reviewer', r.mention]);
     gh([
       'pr',
       'edit',
@@ -136,7 +136,7 @@ export function openPr(config, issue, ship, { worktreeDir, force = false } = {})
       String(ship.title),
       '--body',
       String(ship.body),
-      ...reviewerArgs,
+      ...addReviewerArgs,
       '-R',
       config.repo,
     ]);
@@ -154,7 +154,7 @@ export function openPr(config, issue, ship, { worktreeDir, force = false } = {})
     config.base,
     '--head',
     head,
-    ...reviewerArgs,
+    ...reviewers.flatMap((r) => ['--reviewer', r.mention]),
   ];
   if (config.pr.draft) createArgs.push('--draft');
   // `gh pr create` no admite --json: imprime la URL de la PR en stdout.

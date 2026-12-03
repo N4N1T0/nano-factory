@@ -161,6 +161,11 @@ test('settings.json permite los gates y deniega push, commit y gh', (t) => {
   assert.equal(r.code, 0, r.stderr);
   const { permissions } = JSON.parse(lee(sb, '.claude/settings.json'));
   assert.ok(permissions.allow.includes('Bash(npm test:*)'));
+  // Git de solo lectura para que review pueda comprobar el alcance del diff.
+  for (const cmd of ['git diff', 'git status', 'git log', 'git show']) {
+    assert.ok(permissions.allow.includes(`Bash(${cmd}:*)`), `falta ${cmd} en allow`);
+  }
+  assert.ok(permissions.deny.includes('Bash(git commit:*)'));
   assert.ok(permissions.deny.includes('Bash(git push:*)'));
   assert.ok(permissions.deny.includes('Bash(gh:*)'));
 });

@@ -36,7 +36,8 @@
     "simple-git-hooks": "2.14.0"
   },
   "simple-git-hooks": {
-    "pre-commit": "npx lint-staged"
+    "pre-commit": "npx lint-staged",
+    "commit-msg": "node scripts/check-mojibake.mjs \"$1\""
   },
   "lint-staged": {
     "*.{js,mjs,json}": "biome check --write --no-errors-on-unmatched --files-ignore-unknown=true"

@@ -53,13 +53,13 @@ You need Node.js >= 20 and git. `gh` and `claude` are only needed for manual ver
 | `npm run lint` | Lint only. |
 | `npm run format` | Format only. |
 
-`npm install` sets up a pre-commit hook (simple-git-hooks + lint-staged) that runs `biome check --write` on staged files. If the hook is missing, run `npx simple-git-hooks`.
+`npm install` sets up a pre-commit hook (simple-git-hooks + lint-staged) that runs `biome check --write` on staged files, and a commit-msg hook that rejects mojibake (see [Branches and commits](#branches-and-commits)). If a hook is missing, run `npx simple-git-hooks`. To skip the hooks for one commit, use `SKIP_SIMPLE_GIT_HOOKS=1 git commit`.
 
 ## Tests
 
 The tests drive the `factory` binary as a subprocess with fake `gh` and `claude` and a local bare `origin`. They never import modules from `src/`. See [`tests/README.md`](tests/README.md) for the sandbox helper and the fakes.
 
-- Every behaviour change comes with a test that goes through the `factory` process.
+- Every behaviour change comes with a test that goes through the `factory` process. The exception is `tests/commit-msg.test.mjs`, which runs the commit-msg hook script (`scripts/check-mojibake.mjs`) directly, because the hook is not `factory`.
 - If a ticket needs a `gh` subcommand the fake does not support, extend `tests/fakes/gh.mjs` and add it to the snapshot in `tests/fixtures/regenerar-gh.mjs` (the fake rejects any flag the snapshot does not list).
 - `npm test` must pass on your machine before you open a PR.
 
@@ -81,6 +81,9 @@ Say in the PR which of these you ran.
 - Do not use the `factory/` prefix: those branches belong to the daemon.
 - Commit messages use [Conventional Commits](https://www.conventionalcommits.org/) prefixes: `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`.
 - Keep each PR to one ticket. Small PRs get reviewed faster.
+- Text with accents (ñ, ó, á…) must be passed to git from a file, with `git commit -F <file>` or `gh pr create --body-file <file>`, not as a command-line argument. Some shells corrupt it into mojibake: the UTF-8 bytes of `ñ` read as Latin-1 (two letters, the first an uppercase A with tilde).
+- The commit-msg hook (`scripts/check-mojibake.mjs`) blocks a commit whose message has mojibake: Latin-1 pairs starting with an uppercase A or A-circumflex, `â€`, `ðŸ` or U+FFFD. It ignores Git's `#` comment lines and everything below the `>8` scissors line that `git commit -v` adds. If the hook blocks you, rewrite the message in a file and run `git commit -F <file>`. If a bad commit already exists, `git commit --amend -F <file>` fixes it; check the body as well as the subject.
+- The hook only runs in clones where `npx simple-git-hooks` has run. It does not cover `--no-verify` or commits made on GitHub, so it is a local safeguard, not a guarantee.
 
 ## Pull requests
 

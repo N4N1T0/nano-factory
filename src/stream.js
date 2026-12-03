@@ -2,7 +2,7 @@
 // Soporta timeout (mata el proceso y cuenta como fallo) y un formateador
 // opcional por línea (usado por el adaptador claude con stream-json).
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 
 export class StepTimeoutError extends Error {
   constructor(step) {
@@ -74,6 +74,11 @@ export function spawnStream({
     if (timeoutMs && timeoutMs > 0) {
       timer = setTimeout(() => {
         timedOut = true;
+        // En Windows, matar la shell no mata a sus hijos y un hijo con el worktree como
+        // directorio de trabajo bloquea su borrado: se mata el árbol entero con taskkill.
+        if (process.platform === 'win32' && child.pid) {
+          spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+        }
         try {
           child.kill('SIGKILL');
         } catch {

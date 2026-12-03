@@ -165,6 +165,10 @@ test('settings.json permite los gates y deniega push, commit y gh', (t) => {
   for (const cmd of ['git diff', 'git status', 'git log', 'git show']) {
     assert.ok(permissions.allow.includes(`Bash(${cmd}:*)`), `falta ${cmd} en allow`);
   }
+  // review solo puede usar git de lectura: nada de Bash sin restringir en su tools:.
+  const reviewTools = lee(sb, '.claude/agents/review.md').match(/^tools: (.*)$/m)[1];
+  assert.ok(reviewTools.includes('Bash(git diff:*)'));
+  assert.ok(!/(^|,\s*)Bash\s*(,|$)/.test(reviewTools), 'review no debe tener Bash sin restringir');
   assert.ok(permissions.deny.includes('Bash(git commit:*)'));
   assert.ok(permissions.deny.includes('Bash(git push:*)'));
   assert.ok(permissions.deny.includes('Bash(gh:*)'));

@@ -137,12 +137,14 @@ test('factory rechaza harness_command con un harness distinto de custom', (t) =>
 });
 
 test('un agente custom que supera el timeout termina el paso como fallo y no bloquea', (t) => {
-  // La shell lanza un proceso hijo que duerme 1,5 s; el timeout es de ~1,2 s.
+  // La shell lanza un proceso hijo que duerme 30 s; el timeout es de ~1,2 s. Si la factory
+  // esperase al hijo, tardaría ~30 s. El umbral de 15 s deja margen para el arranque
+  // bajo carga (el resto de la suite) sin que el test deje de detectar el bloqueo.
   const sb = sandbox(t, {
     config: {
       ...BASE_CONFIG,
       harness: 'custom',
-      harness_command: 'node -e "setTimeout(()=>{},1500)" {agent} {prompt_file}',
+      harness_command: 'node -e "setTimeout(()=>{},30000)" {agent} {prompt_file}',
       pipeline: { steps: [{ name: 'build', agent: 'build', timeout_minutes: 0.02 }] },
     },
     issues: { 7: { title: 'T', body: 'B' } },
@@ -152,7 +154,7 @@ test('un agente custom que supera el timeout termina el paso como fallo y no blo
   const r = sb.run(['7']);
   assert.equal(r.code, 0, r.stderr);
   assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
-  assert.ok(Date.now() - inicio < 4000, 'no debe esperar a que termine el hijo');
+  assert.ok(Date.now() - inicio < 15000, 'no debe esperar a que termine el hijo');
 });
 
 // --- dry-run y preflight --------------------------------------------------

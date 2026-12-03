@@ -172,6 +172,8 @@ Versions tested on 2 December 2026: `claude` (Claude Code) **2.1.334**, `gh` **2
 - `{"type":"system","subtype":"permission_denied", ...}` — a denied tool call.
 - `{"type":"stream_event", ...}` — token deltas (`event.delta.text`), only with `--include-partial-messages`.
 
+**`gh` contract (issue #34)** — `tests/fixtures/gh-2.106.0.json` is generated from `gh <comando> --help` (version 2.106.0) and lists, per subcommand the factory uses, the flags (and whether each takes a value) and the `--json` fields. The fake `gh` rejects any flag or `--json` field outside it, as the real CLI does. Confirmed against 2.106.0: `pr create --reviewer` exists, `pr edit` only has `--add-reviewer` (no `--reviewer`), `pr create` has no `--json`. Regenerate with `node tests/fixtures/regenerar-gh.mjs` when `gh` changes; it does not run in `npm test`.
+
 **codex** — not installed, so `codex exec` with stdin could not be checked. The codex adapter stays `supports: false` until a machine with codex verifies it.
 
 ## 8. CLI commands

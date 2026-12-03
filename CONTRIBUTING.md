@@ -60,7 +60,7 @@ You need Node.js >= 20 and git. `gh` and `claude` are only needed for manual ver
 The tests drive the `factory` binary as a subprocess with fake `gh` and `claude` and a local bare `origin`. They never import modules from `src/`. See [`tests/README.md`](tests/README.md) for the sandbox helper and the fakes.
 
 - Every behaviour change comes with a test that goes through the `factory` process.
-- If a ticket needs a `gh` subcommand the fake does not support, extend `tests/fakes/gh.mjs`.
+- If a ticket needs a `gh` subcommand the fake does not support, extend `tests/fakes/gh.mjs` and add it to the snapshot in `tests/fixtures/regenerar-gh.mjs` (the fake rejects any flag the snapshot does not list).
 - `npm test` must pass on your machine before you open a PR.
 
 External CLI flags are confirmed against the installed versions in [`docs/handoff-diseno.md` §7.1](docs/handoff-diseno.md) (`claude` 2.1.334). `codex exec` with stdin is not installed on the machine, so it stays unverified. Check any flag with `--help` on the installed version before relying on it, and note the version in the PR.

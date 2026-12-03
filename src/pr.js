@@ -157,7 +157,9 @@ export function openPr(config, issue, ship, { worktreeDir, force = false } = {})
     ...reviewerArgs,
   ];
   if (config.pr.draft) createArgs.push('--draft');
-  createArgs.push('-R', config.repo, '--json', 'number,url');
-  const creado = ghJson(createArgs);
+  // `gh pr create` no admite --json: imprime la URL de la PR en stdout.
+  createArgs.push('-R', config.repo);
+  const url = gh(createArgs).trim();
+  const creado = ghJson(['pr', 'view', url, '-R', config.repo, '--json', 'number,url']);
   return { number: creado.number, url: creado.url };
 }

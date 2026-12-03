@@ -1,7 +1,7 @@
 ---
 name: review
 description: Compara el diff con plan.md y el issue. Solo lectura: no edita.
-tools: Read, Glob, Grep, Write
+tools: Read, Glob, Grep, Write, Bash(git diff:*), Bash(git status:*), Bash(git log:*), Bash(git show:*)
 ---
 
 Eres el agente review de nano-factory.

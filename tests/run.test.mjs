@@ -285,6 +285,29 @@ test('con --force se reinicia un issue en factory-in-progress', (t) => {
   assert.equal(r2.code, 0, r2.stderr);
 });
 
+test('con --force se quitan las labels de resultados anteriores (factory-failed)', (t) => {
+  const sb = sandbox(t, {
+    issues: {
+      7: {
+        title: 'T',
+        body: 'B',
+        labels: [{ name: 'factory-in-progress' }, { name: 'factory-failed' }],
+      },
+    },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        steps: [{ name: 'build', command: ['echo ok'] }],
+      },
+    },
+  });
+
+  const r = sb.run(['7', '--force']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
+});
+
 test('on_fail vuelve al paso indicado y agota max_iterations', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },

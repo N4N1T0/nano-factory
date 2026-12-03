@@ -45,11 +45,18 @@ function removeWorktree(dir) {
   }
 }
 
-// Claim: quita factory-ready (si existe) y añade factory-in-progress.
+// Claim: quita factory-ready y los resultados de ejecuciones anteriores, y añade factory-in-progress.
 export function claimIssue(config, number) {
   const args = ['issue', 'edit', String(number), '--repo', config.repo];
-  // quitar factory-ready si la tiene (se comprueba antes, pero no pasa nada por intentarlo)
-  args.push('--remove-label', config.labels.ready);
+  // Quitar sin comprobar antes: gh tolera las labels que no existan en el issue.
+  for (const label of [
+    config.labels.ready,
+    config.labels.failed,
+    config.labels.needs_info,
+    config.labels.review,
+  ]) {
+    args.push('--remove-label', label);
+  }
   args.push('--add-label', config.labels.in_progress);
   gh(args);
 }

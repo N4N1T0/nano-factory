@@ -117,3 +117,9 @@ test('un valor que parece flag no se valida como flag', () => {
   const r = fakeGh({}, [...CREAR, '--body', '--reviewer']);
   assert.equal(r.code, 0, r.stderr);
 });
+
+test('un subcomando fuera del snapshot falla, aunque no tenga flags', () => {
+  const r = fakeGh({}, ['pr', 'list', '-R', 'acme/widgets']);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /subcomando fuera del contrato/);
+});

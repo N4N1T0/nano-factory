@@ -27,7 +27,7 @@ If you change a design decision, update the handoff in the same change.
 
 ## Verification
 
-`npm test` and `npm run check` (Biome) must pass; CI runs both on every PR. Tests go through a single seam, the `factory` process (see `tests/README.md`).
+`npm test` and `npm run check` (Biome) must pass; CI runs both on every PR. Tests go through a single seam, the `factory` process (see `tests/README.md`). The one exception is `tests/fake-gh.test.mjs`, which tests the `gh` fake's own contract (the doubles, not the product); product behaviour is still tested through `factory`.
 
 External CLI flags (`claude --agent`, `--verbose`, `--output-format stream-json`, `codex exec` with stdin, `tools:` in frontmatter) are unconfirmed: check them with `--help` on the installed version before relying on them.
 

@@ -36,7 +36,13 @@ const { comandos } = JSON.parse(readFileSync(CONTRATO, 'utf8'));
 // por `-` (p. ej. --body "- item") no se toma por flag.
 function validarContrato(argv) {
   const clave = [argv.slice(0, 2).join(' '), argv[0]].find((c) => comandos[c]);
-  if (!clave) return; // fuera del contrato: lo resuelve el despacho de abajo
+  if (!clave) {
+    // Un subcomando que no está en el snapshot no tiene garantía: se falla para
+    // que una llamada nueva obligue a añadirla a regenerar-gh.mjs.
+    fail(
+      `fake gh: subcomando fuera del contrato (tests/fixtures/regenerar-gh.mjs): gh ${argv.join(' ')}`,
+    );
+  }
   const { flags, json } = comandos[clave];
   for (let i = clave.split(' ').length; i < argv.length; i++) {
     const token = argv[i];

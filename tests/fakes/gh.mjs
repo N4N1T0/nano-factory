@@ -137,7 +137,13 @@ if (is('issue', 'list')) {
   state.pulls ??= [];
   state.pulls.push(pull);
   save();
-  out(JSON.stringify({ number, url: pull.url }));
+  // Como gh real: imprime la URL de la PR (no admite --json).
+  out(pull.url);
+} else if (is('pr', 'view')) {
+  const ref = args[2];
+  const pull = (state.pulls ?? []).find((p) => p.url === ref || String(p.number) === ref);
+  if (!pull) notFound(`Pull request not found: ${ref}`);
+  out(JSON.stringify({ number: pull.number, url: pull.url }));
 } else if (is('pr', 'edit')) {
   const number = Number(args[2]);
   const title = flag('--title');

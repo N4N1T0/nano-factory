@@ -30,7 +30,7 @@ A minimal npm package that is installed in a GitHub repository and runs in the b
 | Artefacts | A step's artefact is always `<step>.json`. Step names must be unique (validated in config). No `artifact` field. |
 | Clean-up | On success the local worktree is deleted; the branch stays on the remote and the execution directory is kept. On failure the worktree is kept. |
 | .gitignore | `init` adds `.factory/*` and `!.factory/pr-template.md`. |
-| End of line (issue #39) | `init` writes `.gitattributes` with `* text=auto eol=lf`, so files are stored and checked out as LF even with `core.autocrlf=true`. It does not overwrite a different `.gitattributes` without `--force`. It does not renormalise files that already have CRLF in the index: `init` warns to run `git add --renormalize .` in a separate commit. `doctor` fails if the file is missing on the base branch. The rule for `.bat`/`.cmd` (CRLF) is not decided yet. |
+| End of line (issue #39) | `init` writes `.gitattributes` with `* text=auto eol=lf`, so files are stored and checked out as LF even with `core.autocrlf=true`. It does not overwrite a different `.gitattributes` without `--force`. It does not renormalise files that already have CRLF in the index: `init` warns to run `git add --renormalize .` in a separate commit. `doctor` fails if the file is missing on the base branch or if it has no `* ... text=auto ... eol=lf` rule (for example a previous `*.png binary` file). The rule for `.bat`/`.cmd` (CRLF) is not decided yet. |
 | PR comments | Out of scope for v1. After `factory-review`, the human iterates by hand. |
 | Platforms | Windows, macOS and Linux. Agents are launched with `spawn` without a shell (exception: `custom`, whose template runs through the shell): `command()` returns `{ cmd, args }` and Node reads the prompt (argument or stdin). `command` steps and `setup` use the system shell. |
 | External binaries | `gh`, `claude`, etc. are looked up on the `PATH`. `FACTORY_<NAME>_BIN` overrides one; if it points to a `.js`/`.mjs`/`.cjs` script it is run with Node. This is how the tests inject their fakes on every platform. |
@@ -229,7 +229,7 @@ The "PR delivery" block that ship receives includes: issue, branch, base, templa
 - The base branch exists.
 - Every configured label exists (warning if missing, suggesting `factory labels`).
 - The PR template and the agent files exist on the base branch (failure if not, because the worktree will not see them).
-- `.gitattributes` exists on the base branch (failure if not, so the end-of-line rule reaches the worktrees; content not checked).
+- `.gitattributes` exists on the base branch and has a `*` rule with `text=auto` and `eol=lf` (failure if not, so the end-of-line rule reaches the worktrees; the message says to run `factory init` or add the rule and commit it on the base branch).
 - Every mention exists as a user and is a collaborator on the repo. If it is not a user, warn that it may be an app or bot to check by hand.
 
 Runs on `start` (aborts on failures) and on `--dry-run` (exit code 1 on failures).

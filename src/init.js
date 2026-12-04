@@ -25,7 +25,7 @@ const PR_TEMPLATE_DEST = '.factory/pr-template.md';
 
 // Fin de línea fijo: el repo guarda LF y el checkout lo respeta aunque core.autocrlf=true (issue #39).
 const GITATTRIBUTES_DEST = '.gitattributes';
-const GITATTRIBUTES_CONTENIDO = '* text=auto eol=lf\n';
+export const GITATTRIBUTES_CONTENIDO = '* text=auto eol=lf\n';
 
 // Harness que se propone si no se responde nada.
 const HARNESS_POR_DEFECTO = 'claude';

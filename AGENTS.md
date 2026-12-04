@@ -8,6 +8,7 @@ nano-factory: an npm CLI (`factory`) that runs as a daemon and takes GitHub issu
 
 - §2 decisions taken: respect them; to reopen one, ask the user.
 - §5 pipeline ↔ agents contract: paths, `context.md`, `<step>.json` with `verdict`, and the `FACTORY_*` variables.
+- §7.2 agent permissions: availability (`tools:`), permission (settings, `--allowedTools`) and mode; read it before changing what an agent may do.
 - §9 package structure: each module in `src/` and its responsibility.
 - §14 open work.
 

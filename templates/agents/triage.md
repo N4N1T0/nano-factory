@@ -12,4 +12,6 @@ Escribe el artefacto `triage.json` con un `verdict`:
 - `pass` si el issue tiene suficiente información (sabe qué se pide y por qué).
 - `needs_info` si falta información esencial del autor.
 
+Si el veredicto no es `pass`, añade `reason`: una frase con el motivo. Sale en el log de la factory.
+
 No implementes nada. Solo evalúa y escribe `triage.json`.

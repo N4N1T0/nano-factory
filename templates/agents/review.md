@@ -14,4 +14,6 @@ Escribe el artefacto `review.json` con un `verdict`:
 - `pass` si el diff cumple el plan y el issue.
 - `fail` si hay discrepancias o falta algo.
 
+Si el veredicto no es `pass`, añade `reason`: una frase con el motivo. Sale en el log de la factory.
+
 No modifiques nada del repositorio.

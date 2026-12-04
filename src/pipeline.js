@@ -5,13 +5,17 @@
 
 import { spawnSync } from 'node:child_process';
 import {
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   unlinkSync,
   writeFileSync,
+  writeSync,
 } from 'node:fs';
 import { resolve } from 'node:path';
 import { binCommand } from './bin.js';
@@ -44,6 +48,25 @@ function git(args, { cwd = process.cwd() } = {}) {
   });
   if (r.error) throw r.error;
   return { code: r.status, stdout: r.stdout || '', stderr: r.stderr || '' };
+}
+
+// biome-ignore lint/suspicious/noControlCharactersInRegex: se buscan justo esos caracteres
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
+
+// El reason lo escribe un agente que lee el issue: sin esto podría reescribir la terminal
+// o meter varias líneas en el resumen y el comentario.
+function oneLine(text) {
+  return text.split('\n')[0].replace(CONTROL_CHARS, '');
+}
+
+// El volcado es de depuración: si el disco falla, el paso sigue sin él (null).
+function openStreamDump(execDir, stepName) {
+  try {
+    mkdirSync(joinPath(execDir, 'stream'), { recursive: true });
+    return openSync(joinPath(execDir, 'stream', `${stepName}.jsonl`), 'w');
+  } catch {
+    return null;
+  }
 }
 
 function timestamp() {
@@ -102,13 +125,14 @@ function joinPath(...parts) {
   return resolve(...parts);
 }
 
-// Lista los artefactos previos (.json, .md, .log) de una ejecución, salvo el contexto actual.
+// Los directorios (stream/ con el volcado crudo) no son artefactos y no entran en el contexto.
 function earlierArtefacts(execDir) {
   const out = [];
   if (!existsSync(execDir)) return out;
   for (const name of readdirSync(execDir)) {
     if (name === 'context.md') continue;
     const p = joinPath(execDir, name);
+    if (!statSync(p).isFile()) continue;
     const content = readFileSync(p, 'utf8');
     out.push({ name, content });
   }
@@ -120,7 +144,11 @@ function readVerdict(execDir, stepName) {
   if (!existsSync(file)) return null;
   try {
     const data = JSON.parse(readFileSync(file, 'utf8'));
-    if (data && typeof data.verdict === 'string') return data.verdict;
+    if (data && typeof data.verdict === 'string') {
+      return typeof data.reason === 'string'
+        ? { verdict: data.verdict, reason: data.reason }
+        : { verdict: data.verdict };
+    }
     return null;
   } catch {
     return null;
@@ -173,7 +201,11 @@ function runCommandStep(step, { worktree: wd, execDir, env }) {
       lines.push(`código de salida: ${r.code}`);
       const log = lines.join('\n');
       writeFileSync(joinPath(execDir, `${step.name}.log`), `${log}\n`);
-      return { verdict: 'fail', log, timedOut: r.timedOut };
+      const shown = command.split('\n')[0];
+      const reason = r.timedOut
+        ? `"${shown}" superó el tiempo de espera`
+        : `"${shown}" salió con código ${r.code}`;
+      return { verdict: 'fail', log, reason, timedOut: r.timedOut };
     }
   }
   // Si el paso pasa, se borra cualquier .log previo del mismo paso.
@@ -223,20 +255,34 @@ async function runAgentStep(
   const resolved = launch.shell ? launch : binCommand(launch.cmd, launch.args);
 
   const prefix = `#${number} [${step.name}]`;
-  const r = await spawnStream({
-    cmd: resolved.cmd,
-    args: resolved.args,
-    stdin: launch.stdin,
-    shell: launch.shell === true,
-    cwd: wd,
-    env,
-    timeoutMs: step.timeout_minutes * 60 * 1000,
-    onLine: (line) => {
-      const formatted = adapter.formatLine ? adapter.formatLine(line) : line;
-      if (formatted === null) return; // el formateador oculta la línea
-      process.stdout.write(`${prefix} ${formatted}\n`);
-    },
-  });
+  let raw = openStreamDump(execDir, step.name);
+  let r;
+  try {
+    r = await spawnStream({
+      cmd: resolved.cmd,
+      args: resolved.args,
+      stdin: launch.stdin,
+      shell: launch.shell === true,
+      cwd: wd,
+      env,
+      timeoutMs: step.timeout_minutes * 60 * 1000,
+      onLine: (line) => {
+        if (raw !== null) {
+          try {
+            writeSync(raw, `${line}\n`);
+          } catch {
+            closeSync(raw);
+            raw = null;
+          }
+        }
+        const formatted = adapter.formatLine ? adapter.formatLine(line) : line;
+        if (formatted === null) return; // el formateador oculta la línea
+        process.stdout.write(`${prefix} ${formatted}\n`);
+      },
+    });
+  } finally {
+    if (raw !== null) closeSync(raw);
+  }
 
   if (r.timedOut) {
     return {
@@ -266,7 +312,7 @@ async function runAgentStep(
   if (verdict === null) {
     return { verdict: 'fail', log: `el paso "${step.name}" no escribió "${step.name}.json"` };
   }
-  return { verdict };
+  return verdict;
 }
 
 export async function processIssue(config, issue, { force } = {}) {
@@ -358,6 +404,8 @@ export async function processIssue(config, issue, { force } = {}) {
       : null;
     writeContextFile(execDir, issue, artefacts, step, prBlock);
 
+    const prefix = `#${number} [${step.name}]`;
+    process.stdout.write(`${prefix} inicio\n`);
     let result;
     if (step.type === 'command') {
       result = runCommandStep(step, { worktree: wtd, execDir, env });
@@ -371,6 +419,8 @@ export async function processIssue(config, issue, { force } = {}) {
         number,
       });
     }
+    const reason = oneLine(result.reason ?? result.log ?? '');
+    process.stdout.write(`${prefix} ${result.verdict}${reason ? `: ${reason}` : ''}\n`);
 
     if (result.verdict === 'pass') {
       stepIndex++;
@@ -381,7 +431,7 @@ export async function processIssue(config, issue, { force } = {}) {
       if (step.name === 'triage') {
         return {
           outcome: 'needs_info',
-          log: `el paso "${step.name}" solicitó más información (needs_info)`,
+          log: `el paso "${step.name}" solicitó más información (needs_info)${result.reason ? `: ${oneLine(result.reason)}` : ''}`,
           worktreeDir: wtd,
           execDir,
           keepWorktree: true,
@@ -410,7 +460,8 @@ export async function processIssue(config, issue, { force } = {}) {
 
     return {
       outcome: 'failed',
-      log: result.log || `el paso "${step.name}" falló`,
+      log:
+        result.log || (result.reason && oneLine(result.reason)) || `el paso "${step.name}" falló`,
       worktreeDir: wtd,
       execDir,
       keepWorktree: true,

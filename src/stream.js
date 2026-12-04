@@ -3,6 +3,7 @@
 // opcional por línea (usado por el adaptador claude con stream-json).
 
 import { spawn, spawnSync } from 'node:child_process';
+import { StringDecoder } from 'node:string_decoder';
 
 export class StepTimeoutError extends Error {
   constructor(step) {
@@ -47,27 +48,45 @@ export function spawnStream({
     child.stdin.on('error', () => {});
     child.stdin.end(stdin);
 
-    const onData = (_stream, name, chunk) => {
-      const text = chunk.toString();
+    // Un chunk puede cortar una línea (o un carácter UTF-8) por la mitad: se guarda
+    // el resto hasta que llegue el fin de línea, y se vacía al cerrar el proceso.
+    const pending = { stdout: '', stderr: '' };
+    const decoders = { stdout: new StringDecoder('utf8'), stderr: new StringDecoder('utf8') };
+
+    const emit = (line) => {
+      if (line === '') return;
+      if (onLine) onLine(prefix ? `${prefix} ${line}` : line);
+    };
+
+    const onData = (name, chunk) => {
+      const text = decoders[name].write(chunk);
       if (name === 'stdout') stdout += text;
       else stderr += text;
-      for (const line of text.split(/\r?\n/)) {
-        if (line === '') continue;
-        const out = prefix ? `${prefix} ${line}` : line;
-        if (onLine) onLine(out);
+      const parts = (pending[name] + text).split(/\r?\n/);
+      pending[name] = parts.pop();
+      for (const line of parts) emit(line);
+    };
+
+    const flush = () => {
+      for (const name of ['stdout', 'stderr']) {
+        const rest = pending[name] + decoders[name].end();
+        pending[name] = '';
+        emit(rest);
       }
     };
 
-    child.stdout.on('data', (c) => onData(child.stdout, 'stdout', c));
-    child.stderr.on('data', (c) => onData(child.stderr, 'stderr', c));
+    child.stdout.on('data', (c) => onData('stdout', c));
+    child.stderr.on('data', (c) => onData('stderr', c));
 
     child.on('error', (err) => {
       killTimer();
+      flush();
       resolve({ code: -1, stdout, stderr, timedOut, error: err });
     });
 
     child.on('close', (code) => {
       killTimer();
+      flush();
       resolve({ code, stdout, stderr, timedOut });
     });
 
@@ -89,6 +108,7 @@ export function spawnStream({
         // espera a 'close' y el paso cuenta como fallo ya.
         child.stdout.destroy();
         child.stderr.destroy();
+        flush();
         resolve({ code: null, stdout, stderr, timedOut: true });
       }, timeoutMs);
     }

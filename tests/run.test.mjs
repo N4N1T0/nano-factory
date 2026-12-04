@@ -451,12 +451,98 @@ test('salida de agente se muestra con prefijo #N [paso]', (t) => {
         steps: [{ name: 'triage', agent: 'triage' }],
       },
     },
-    claude: { triage: { verdict: 'pass' } },
+    claude: { triage: { verdict: 'pass', text: 'listo' } },
   });
 
   const r = sb.run(['7']);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /#7 \[triage\]/);
+  assert.match(r.stdout, /#7 \[triage\] {3}listo/);
+});
+
+test('A6: un evento stream-json de 300 KB llega completo en una sola línea', (t) => {
+  const text = `${'A'.repeat(300_000)}FIN`;
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        steps: [{ name: 'triage', agent: 'triage' }],
+      },
+    },
+    claude: { triage: { verdict: 'pass', text } },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  const lines = r.stdout.split('\n').filter((l) => l.startsWith('#7 [triage]'));
+  assert.equal(lines.length, 1, 'esperaba una sola línea del agente');
+  assert.ok(lines[0].endsWith(`  ${text}`), 'la línea debe contener el texto íntegro');
+});
+
+test('A7/A9: solo se muestra el texto del asistente, una vez; eventos no listados se ocultan', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        steps: [{ name: 'triage', agent: 'triage' }],
+      },
+    },
+    claude: {
+      triage: {
+        verdict: 'pass',
+        text: 'Revisión lista',
+        stream: [
+          { type: 'hook_started', hook: 'SessionStart' },
+          { type: 'thinking_tokens', tokens: 42 },
+          { type: 'rate_limit_event', status: 'allowed' },
+          { type: 'system', subtype: 'init', tools: ['Read', 'Edit'], commands: ['/help'] },
+        ],
+      },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  const agentLines = r.stdout.split('\n').filter((l) => l.startsWith('#7 [triage]'));
+  assert.deepEqual(agentLines, ['#7 [triage]   Revisión lista']);
+  for (const ruido of ['hook_started', 'thinking_tokens', 'rate_limit_event', 'commands']) {
+    assert.ok(!r.stdout.includes(ruido), `no debe aparecer ${ruido}`);
+  }
+});
+
+test('A8: un result con subtype distinto de success se muestra con su subtype', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        steps: [{ name: 'triage', agent: 'triage' }],
+      },
+    },
+    claude: {
+      triage: {
+        verdict: 'pass',
+        stream: [
+          {
+            type: 'result',
+            subtype: 'error_max_turns',
+            is_error: true,
+            result: 'se agotaron los turnos',
+          },
+        ],
+      },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.ok(
+    r.stdout.includes('#7 [triage]   → fallo del agente (error_max_turns): se agotaron los turnos'),
+    r.stdout,
+  );
 });
 
 test('se pasa --permission-prompts none a claude', (t) => {

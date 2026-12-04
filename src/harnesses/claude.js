@@ -42,26 +42,35 @@ export const claude = {
     };
   },
 
-  // Convierte una línea de salida de claude en texto legible.
+  // Convierte una línea de salida de claude en texto legible, o devuelve null para
+  // ocultarla. Lista blanca: todo evento no listado (init, hook_*, rate_limit_event,
+  // thinking, tool_use…) se oculta. El texto final del agente sale como `assistant`;
+  // el `result` de éxito repite ese texto, así que no se muestra (A7).
+  // Una línea que no es JSON se muestra tal cual, salvo que empiece por `{`: es un
+  // fragmento de JSON partido, no texto del agente. Ver docs/handoff-diseno.md §7.
   formatLine(line) {
+    let event;
     try {
-      const event = JSON.parse(line);
-      if (event.type === 'result' && event.subtype === 'success') {
-        return `  → ${event.result ?? ''}`;
-      }
-      if (event.type === 'assistant' && event.message) {
-        const parts = [];
-        for (const c of event.message.content ?? []) {
-          if (c.type === 'text') parts.push(c.text);
-        }
-        if (parts.length) return `  ${parts.join('')}`;
-      }
-      if (event.type === 'system' && event.subtype === 'permission_denied') {
-        return `  [permiso denegado] ${event.message ?? ''}`;
-      }
+      event = JSON.parse(line);
     } catch {
-      // no es JSON, devolver tal cual
+      return line.trimStart().startsWith('{') ? null : line;
     }
-    return line;
+    if (!event || typeof event !== 'object') return line;
+    if (event.type === 'assistant') {
+      const text = (event.message?.content ?? [])
+        .filter((c) => c.type === 'text')
+        .map((c) => c.text)
+        .join('');
+      return text ? `  ${text}` : null;
+    }
+    if (event.type === 'result') {
+      if (event.subtype === 'success' && !event.is_error) return null;
+      const detail = event.result ? `: ${event.result}` : '';
+      return `  → fallo del agente (${event.subtype ?? 'sin subtipo'})${detail}`;
+    }
+    if (event.type === 'system' && event.subtype === 'permission_denied') {
+      return `  [permiso denegado] ${event.message ?? ''}`;
+    }
+    return null;
   },
 };

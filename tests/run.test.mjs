@@ -664,6 +664,55 @@ test('el reason de <paso>.json llega al comentario del issue fallido', (t) => {
   assert.match(lastComment(sb, 7).body, /no compila el módulo X/);
 });
 
+test('si no se puede crear stream/, el paso agent sigue sin volcado', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        steps: [
+          {
+            name: 'bloquea',
+            command: [
+              `node -e "require('fs').writeFileSync(require('path').join(process.env.FACTORY_RUN_DIR, 'stream'), 'x')"`,
+            ],
+          },
+          { name: 'triage', agent: 'triage' },
+        ],
+      },
+    },
+    claude: { triage: { verdict: 'pass', text: 'hola' } },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /#7 \[triage\] {3}hola/);
+  assert.match(r.stdout, /#7 \[triage\] pass/);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
+});
+
+test('el reason del comentario va en una línea y sin caracteres de control', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: { steps: [{ name: 'implement', agent: 'implement' }] },
+    },
+    claude: {
+      implement: { verdict: 'fail', extra: { reason: 'no compila\u001b[2K\rpass\nsegunda línea' } },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  const body = lastComment(sb, 7).body;
+  assert.match(body, /no compila\[2Kpass/);
+  assert.ok(!body.includes('\u001b'), 'sin escapes ANSI');
+  assert.ok(!body.includes('segunda línea'), 'solo la primera línea');
+});
+
 test('A4: el stream completo del agente se guarda sin modificar en stream/<paso>.jsonl', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },

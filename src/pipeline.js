@@ -50,9 +50,24 @@ function git(args, { cwd = process.cwd() } = {}) {
   return { code: r.status, stdout: r.stdout || '', stderr: r.stderr || '' };
 }
 
-// El reason lo escribe un agente que lee el issue: sin esto podría reescribir la terminal.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: se buscan justo esos caracteres
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
+
+// El reason lo escribe un agente que lee el issue: sin esto podría reescribir la terminal
+// o meter varias líneas en el resumen y el comentario.
+function oneLine(text) {
+  return text.split('\n')[0].replace(CONTROL_CHARS, '');
+}
+
+// El volcado es de depuración: si el disco falla, el paso sigue sin él (null).
+function openStreamDump(execDir, stepName) {
+  try {
+    mkdirSync(joinPath(execDir, 'stream'), { recursive: true });
+    return openSync(joinPath(execDir, 'stream', `${stepName}.jsonl`), 'w');
+  } catch {
+    return null;
+  }
+}
 
 function timestamp() {
   return new Date().toISOString().replace(/[:.]/g, '-').replace(/T/, '-').slice(0, 19); // 2026-12-02-12-00-00
@@ -240,9 +255,7 @@ async function runAgentStep(
   const resolved = launch.shell ? launch : binCommand(launch.cmd, launch.args);
 
   const prefix = `#${number} [${step.name}]`;
-  mkdirSync(joinPath(execDir, 'stream'), { recursive: true });
-  // El volcado es de depuración: si el disco falla, el paso sigue sin él.
-  let raw = openSync(joinPath(execDir, 'stream', `${step.name}.jsonl`), 'w');
+  let raw = openStreamDump(execDir, step.name);
   let r;
   try {
     r = await spawnStream({
@@ -406,7 +419,7 @@ export async function processIssue(config, issue, { force } = {}) {
         number,
       });
     }
-    const reason = (result.reason ?? result.log ?? '').split('\n')[0].replace(CONTROL_CHARS, '');
+    const reason = oneLine(result.reason ?? result.log ?? '');
     process.stdout.write(`${prefix} ${result.verdict}${reason ? `: ${reason}` : ''}\n`);
 
     if (result.verdict === 'pass') {
@@ -418,7 +431,7 @@ export async function processIssue(config, issue, { force } = {}) {
       if (step.name === 'triage') {
         return {
           outcome: 'needs_info',
-          log: `el paso "${step.name}" solicitó más información (needs_info)${result.reason ? `: ${result.reason}` : ''}`,
+          log: `el paso "${step.name}" solicitó más información (needs_info)${result.reason ? `: ${oneLine(result.reason)}` : ''}`,
           worktreeDir: wtd,
           execDir,
           keepWorktree: true,
@@ -447,7 +460,8 @@ export async function processIssue(config, issue, { force } = {}) {
 
     return {
       outcome: 'failed',
-      log: result.log || result.reason || `el paso "${step.name}" falló`,
+      log:
+        result.log || (result.reason && oneLine(result.reason)) || `el paso "${step.name}" falló`,
       worktreeDir: wtd,
       execDir,
       keepWorktree: true,

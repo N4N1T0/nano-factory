@@ -83,7 +83,7 @@ If the process dies with an issue in `factory-in-progress`, the next daemon star
 
 - Each execution has an artefacts directory: `.factory/work/executions/<N>/<timestamp>/`. Its absolute path reaches the agents in the context and in the `FACTORY_RUN_DIR` variable.
 - Before each step, `context.md` is written with: the artefacts path, the issue (title, body and comments), earlier artefacts (every file in the execution directory except `context.md`; subdirectories such as `stream/` are skipped) and, for the step with `pr: true`, the "PR delivery" block.
-- Each agent writes `<step>.json` with a `verdict`: `pass`, `fail` or `needs_info`, and optionally a one-sentence `reason` that the log shows next to the verdict. If the file does not appear, the step fails.
+- Each agent writes `<step>.json` with a `verdict`: `pass`, `fail` or `needs_info`, and optionally a one-sentence `reason` that the log shows next to the verdict and the failure comment includes. Since the agent reads the issue, `reason` is cut to its first line and stripped of control characters before it reaches the terminal or GitHub. If the file does not appear, the step fails.
 - The raw output of each agent step (stdout and stderr, one line per line received, unformatted) is written to `stream/<step>.jsonl` inside the execution directory, for debugging. It is not an artefact: it never enters `context.md`. A loop-back overwrites it, like the artefacts.
 - `command` steps write `<step>.log` only when they fail, and delete it when they pass.
 - Environment variables: `FACTORY_ISSUE`, `FACTORY_RUN_DIR`, `FACTORY_BRANCH`, `FACTORY_PROMPT_FILE` (points to the step's context.md).

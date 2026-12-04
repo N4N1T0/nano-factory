@@ -475,7 +475,7 @@ test('A6: un evento stream-json de 300 KB llega completo en una sola línea', (t
 
   const r = sb.run(['7']);
   assert.equal(r.code, 0, r.stderr);
-  const lines = r.stdout.split('\n').filter((l) => l.startsWith('#7 [triage]'));
+  const lines = r.stdout.split('\n').filter((l) => l.startsWith('#7 [triage]   '));
   assert.equal(lines.length, 1, 'esperaba una sola línea del agente');
   assert.ok(lines[0].endsWith(`  ${text}`), 'la línea debe contener el texto íntegro');
 });
@@ -506,7 +506,7 @@ test('A7/A9: solo se muestra el texto del asistente, una vez; eventos no listado
 
   const r = sb.run(['7']);
   assert.equal(r.code, 0, r.stderr);
-  const agentLines = r.stdout.split('\n').filter((l) => l.startsWith('#7 [triage]'));
+  const agentLines = r.stdout.split('\n').filter((l) => l.startsWith('#7 [triage]   '));
   assert.deepEqual(agentLines, ['#7 [triage]   Revisión lista']);
   for (const ruido of ['hook_started', 'thinking_tokens', 'rate_limit_event', 'commands']) {
     assert.ok(!r.stdout.includes(ruido), `no debe aparecer ${ruido}`);
@@ -543,6 +543,187 @@ test('A8: un result con subtype distinto de success se muestra con su subtype', 
     r.stdout.includes('#7 [triage]   → fallo del agente (error_max_turns): se agotaron los turnos'),
     r.stdout,
   );
+});
+
+test('A2: cada paso command tiene cabecera y resumen con veredicto y motivo', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        steps: [
+          { name: 'build', command: ['echo ok'] },
+          { name: 'test', command: ['exit 3'] },
+        ],
+      },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  const lines = r.stdout.split('\n').filter((l) => l.startsWith('#7 ['));
+  assert.deepEqual(lines, [
+    '#7 [build] inicio',
+    '#7 [build] pass',
+    '#7 [test] inicio',
+    '#7 [test] fail: "exit 3" salió con código 3',
+  ]);
+});
+
+test('A3: el resumen de un agente muestra reason de <paso>.json o el motivo del fallo', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        max_iterations: 1,
+        steps: [
+          { name: 'implement', agent: 'implement' },
+          { name: 'review', agent: 'review', on_fail: 'implement' },
+        ],
+      },
+    },
+    claude: {
+      implement: [{ verdict: 'pass' }, { exit: 2 }],
+      review: { verdict: 'fail', extra: { reason: 'falta el test del caso vacío' } },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  const summaries = r.stdout.split('\n').filter((l) => /^#7 \[\w+\] (pass|fail)/.test(l));
+  assert.deepEqual(summaries, [
+    '#7 [implement] pass',
+    '#7 [review] fail: falta el test del caso vacío',
+    '#7 [implement] fail: el agente salió con código 2',
+  ]);
+});
+
+test('A1: el log de un run de tres pasos con ruido es corto y sin JSON crudo', (t) => {
+  const ruido = [
+    { type: 'system', subtype: 'init', tools: Array(200).fill('Herramienta') },
+    { type: 'hook_started', hook: 'SessionStart' },
+    { type: 'thinking_tokens', tokens: 42 },
+    { type: 'rate_limit_event', status: 'allowed' },
+  ];
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        steps: [
+          { name: 'triage', agent: 'triage' },
+          { name: 'implement', agent: 'implement' },
+          { name: 'review', agent: 'review' },
+        ],
+      },
+    },
+    claude: {
+      triage: { verdict: 'pass', stream: ruido, text: 'El issue está claro.' },
+      implement: { verdict: 'pass', stream: ruido, text: 'Implementado y probado.' },
+      review: { verdict: 'pass', stream: ruido, text: 'El diff cumple el plan.' },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.ok(r.stdout.length <= 7000, `log de ${r.stdout.length} caracteres`);
+  for (const crudo of ['"type"', 'hook_', 'rate_limit', 'thinking', '"subtype"']) {
+    assert.ok(!r.stdout.includes(crudo), `no debe aparecer ${crudo}`);
+  }
+  const stepLines = r.stdout.split('\n').filter((l) => l.startsWith('#7 ['));
+  assert.deepEqual(stepLines, [
+    '#7 [triage] inicio',
+    '#7 [triage]   El issue está claro.',
+    '#7 [triage] pass',
+    '#7 [implement] inicio',
+    '#7 [implement]   Implementado y probado.',
+    '#7 [implement] pass',
+    '#7 [review] inicio',
+    '#7 [review]   El diff cumple el plan.',
+    '#7 [review] pass',
+  ]);
+});
+
+test('el reason de <paso>.json llega al comentario del issue fallido', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: { steps: [{ name: 'implement', agent: 'implement' }] },
+    },
+    claude: { implement: { verdict: 'fail', extra: { reason: 'no compila el módulo X' } } },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(lastComment(sb, 7).body, /no compila el módulo X/);
+});
+
+test('A4: el stream completo del agente se guarda sin modificar en stream/<paso>.jsonl', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        steps: [{ name: 'triage', agent: 'triage' }],
+      },
+    },
+    claude: {
+      triage: {
+        verdict: 'pass',
+        text: 'hola',
+        stream: [{ type: 'hook_started', hook: 'SessionStart' }],
+      },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  const execDir = join(executionsDir(sb, 7), execTimestamps(sb, 7)[0]);
+  const lines = readFileSync(join(execDir, 'stream', 'triage.jsonl'), 'utf8')
+    .split('\n')
+    .filter(Boolean);
+  assert.deepEqual(lines, [
+    '{"type":"system","subtype":"init","agent":"triage"}',
+    '{"type":"hook_started","hook":"SessionStart"}',
+    '{"type":"assistant","message":{"content":[{"type":"text","text":"hola"}]}}',
+    '{"type":"result","subtype":"success","result":"fake triage: pass"}',
+  ]);
+});
+
+test('A5: el stream de un paso no entra en el context.md del siguiente', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        steps: [
+          { name: 'triage', agent: 'triage' },
+          { name: 'implement', agent: 'implement' },
+        ],
+      },
+    },
+    claude: {
+      triage: { verdict: 'pass', stream: [{ type: 'rate_limit_event', status: 'allowed' }] },
+      implement: { verdict: 'pass' },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
+  const execDir = join(executionsDir(sb, 7), execTimestamps(sb, 7)[0]);
+  const context = readFileSync(join(execDir, 'context.md'), 'utf8');
+  assert.match(context, /Contexto del paso `implement`/);
+  assert.match(context, /### triage\.json/);
+  assert.ok(!context.includes('rate_limit_event'), 'el stream no debe entrar en el contexto');
 });
 
 test('se pasa --permission-prompts none a claude', (t) => {

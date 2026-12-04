@@ -82,8 +82,9 @@ If the process dies with an issue in `factory-in-progress`, the next daemon star
 ## 5. Contract between pipeline and agents
 
 - Each execution has an artefacts directory: `.factory/work/executions/<N>/<timestamp>/`. Its absolute path reaches the agents in the context and in the `FACTORY_RUN_DIR` variable.
-- Before each step, `context.md` is written with: the artefacts path, the issue (title, body and comments), earlier artefacts (`plan.md`, `review.json`, any `*.log`) and, for the step with `pr: true`, the "PR delivery" block.
-- Each agent writes `<step>.json` with a `verdict`: `pass`, `fail` or `needs_info`. If the file does not appear, the step fails.
+- Before each step, `context.md` is written with: the artefacts path, the issue (title, body and comments), earlier artefacts (every file in the execution directory except `context.md`; subdirectories such as `stream/` are skipped) and, for the step with `pr: true`, the "PR delivery" block.
+- Each agent writes `<step>.json` with a `verdict`: `pass`, `fail` or `needs_info`, and optionally a one-sentence `reason` that the log shows next to the verdict. If the file does not appear, the step fails.
+- The raw output of each agent step (stdout and stderr, one line per line received, unformatted) is written to `stream/<step>.jsonl` inside the execution directory, for debugging. It is not an artefact: it never enters `context.md`. A loop-back overwrites it, like the artefacts.
 - `command` steps write `<step>.log` only when they fail, and delete it when they pass.
 - Environment variables: `FACTORY_ISSUE`, `FACTORY_RUN_DIR`, `FACTORY_BRANCH`, `FACTORY_PROMPT_FILE` (points to the step's context.md).
 - The artefact is named after the step, not the agent. Step names are unique.
@@ -145,6 +146,7 @@ One file per CLI in `src/harnesses/`. Each adapter declares:
 - `permissions`: the permissions file to generate (for Claude, `.claude/settings.json`).
 - `command({ agentName, agentFile, promptFile })`: returns `{ cmd, args, stdin? }` to launch the agent with `spawn` without a shell.
 - `formatLine(line)`: turns the output into readable text for streaming, or returns `null` to hide the line. Adapters with a formatter use a whitelist: anything not listed is hidden. Output with no formatter is shown as is. Stream lines are reassembled before formatting, so a line split across read chunks reaches the formatter whole (issue #41).
+- Every step (agent or command) prints a header `#N [step] inicio` when it starts and a summary `#N [step] <verdict>[: <reason>]` when it ends. The verdict only exists at the end of the step, so it cannot be on the step's first line without buffering the whole step and losing live streaming; the summary line is the alternative (issue #41). The reason is `reason` from `<step>.json`, or else the first line of the failure (for example `"npm test" salió con código 1`, `el agente salió con código 2`). With claude, the formatted agent text in between is indented by two spaces; unformatted output (codex, custom, plain lines) is not.
 
 - **claude:** native agents and skills. Command `claude -p --verbose --output-format stream-json [--agent NAME] <prompt>`, with the prompt read by Node from `context.md`. Allow/deny permissions in `.claude/settings.json`, without `--dangerously-skip-permissions`. The adapter also passes the `permissions.allow` list of the worktree to `claude` as `--allowedTools`, so the list applies even when Claude does not trust the worktree folder (an untrusted folder makes Claude ignore its settings file). The generated allow includes read-only git (`git diff`, `git status`, `git log`, `git show`) so review can check the diff; `git commit`, `git push` and `git reset` stay denied. The review agent is still read-only (no `Edit`, no unrestricted `Bash`): its `tools:` frontmatter lists only those read-only git patterns. Under `-p` a denied tool is denied and the run continues rather than hanging (see §7.1).
 - **codex:** no native agents or skills. Node concatenates the agent and the prompt and passes them via stdin to `codex exec -`.
@@ -242,6 +244,7 @@ Defaults: `factory-ready` (green), `factory-in-progress` (yellow), `factory-need
 
 - **Security:** the daemon checks that whoever adds `factory-ready` has write permission, but the issue content still reaches the agent: a collaborator can inject instructions.
 - **Non-Claude harnesses:** streaming shows the output as is, with no formatter. Codex and other CLIs have not been verified.
+- **Raw stream on disk:** `stream/<step>.jsonl` holds tool output (file contents, command output) and can reach several MB per step. It stays under `.factory/` (ignored by git) and is kept with its execution directory, with no retention limit.
 - **App mentions:** `gh` cannot confirm whether an app is installed on the repo. Those mentions always come out as warnings.
 - **PR drafted by an agent:** the text may be inaccurate. Review the first results.
 - **End of line:** `.gitattributes` only protects content committed after it exists. A repo that already has CRLF in the index keeps it until `git add --renormalize .` is run. With `eol=lf`, Windows checkouts are LF too, so `.bat`/`.cmd` files may need `eol=crlf`; not done in v1.

@@ -7,9 +7,10 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
-import { BASE_CONFIG, GITATTRIBUTES, sandbox, TEMPLATE } from './helpers/sandbox.mjs';
+import { BASE_CONFIG, estaVivo, GITATTRIBUTES, sandbox, TEMPLATE } from './helpers/sandbox.mjs';
 
 const FAKE_CUSTOM = join(dirname(fileURLToPath(import.meta.url)), 'fakes', 'custom-agent.mjs');
+const FAKE_HIJO = join(dirname(fileURLToPath(import.meta.url)), 'fakes', 'hijo-lento.mjs');
 
 // Un único paso de agente `build`, con su agente en la carpeta de codex.
 const CODEX_FILES = {
@@ -138,24 +139,32 @@ test('factory rechaza harness_command con un harness distinto de custom', (t) =>
 });
 
 test('un agente custom que supera el timeout termina el paso como fallo y no bloquea', (t) => {
-  // La shell lanza un proceso hijo que duerme 30 s; el timeout es de ~1,2 s. Si la factory
-  // esperase al hijo, tardaría ~30 s. El umbral de 15 s deja margen para el arranque
-  // bajo carga (el resto de la suite) sin que el test deje de detectar el bloqueo.
+  // El hijo anota su PID, escribe un marcador a los 4 s y sigue vivo 30 s. El timeout es de
+  // ~1,2 s: la factory debe matar al hijo. Entonces no hay marcador y el hijo está muerto.
+  // Si la factory esperase al hijo, el marcador aparecería; si lo dejase vivo sin esperar,
+  // el hijo seguiría vivo. El margen (4 s frente a 1,2 s) absorbe la latencia bajo carga.
+  // No se mide el tiempo total: depende de la carga de la máquina, el comportamiento no.
   const sb = sandbox(t, {
     config: {
       ...BASE_CONFIG,
       harness: 'custom',
-      harness_command: 'node -e "setTimeout(()=>{},30000)" {agent} {prompt_file}',
+      harness_command: `node "${FAKE_HIJO}" {agent} {prompt_file}`,
       pipeline: { steps: [{ name: 'build', agent: 'build', timeout_minutes: 0.02 }] },
     },
     issues: { 7: { title: 'T', body: 'B' } },
     files: { '.factory/pr-template.md': TEMPLATE, '.gitattributes': GITATTRIBUTES },
   });
-  const inicio = Date.now();
+  const marcador = join(sb.dir, 'hijo-sigue-vivo.txt');
+  const pidFile = join(sb.dir, 'pid-hijo.txt');
+  sb.env.MARCADOR_HIJO = marcador;
+  sb.env.PID_HIJO = pidFile;
   const r = sb.run(['7']);
   assert.equal(r.code, 0, r.stderr);
   assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
-  assert.ok(Date.now() - inicio < 15000, 'no debe esperar a que termine el hijo');
+  assert.equal(existsSync(marcador), false, 'el hijo no debe escribir tras el timeout');
+  // Si el hijo llegó a anotar su PID, debe estar muerto. Sin fichero, la factory lo mató antes.
+  const pidHijo = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8')) : 0;
+  assert.equal(estaVivo(pidHijo), false, 'el hijo no debe seguir vivo tras el timeout');
 });
 
 // --- dry-run y preflight --------------------------------------------------

@@ -72,8 +72,18 @@ export function sandbox(
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-test-'));
-  // En Windows un proceso huérfano puede seguir usando el directorio un instante: reintenta.
-  t?.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
+  // Un daemon vivo puede escribir en el directorio mientras se borra (ENOTEMPTY): primero se
+  // para y se espera a que muera. rmSync reintenta por si Windows tarda en soltar un fichero.
+  t?.after(async () => {
+    const pid = pidDelDaemon(repoDir);
+    if (pid) {
+      // Solo si quedó un daemon sin parar (fallo antes del `stop` del test). Se para con la
+      // factory, no con señales propias, y se espera a que muera.
+      spawnSync(process.execPath, [BIN, 'stop'], { cwd: repoDir, env, encoding: 'utf8' });
+      await esperarFin(pid);
+    }
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  });
 
   const origin = join(dir, 'origin.git');
   const repoDir = join(dir, 'repo');
@@ -145,7 +155,8 @@ export function sandbox(
     env,
     git: (...args) => git(repoDir, ...args),
     /** Lanza `factory <args>` en el repo. `input` es el stdin (respuestas de un asistente). Devuelve { code, stdout, stderr }. */
-    run(args, { timeout = 60_000, input = '' } = {}) {
+    // El límite solo corta un `factory` colgado: bajo carga de CPU uno normal puede tardar más de 60 s.
+    run(args, { timeout = 180_000, input = '' } = {}) {
       const r = spawnSync(process.execPath, [BIN, ...args], {
         cwd: repoDir,
         env,
@@ -183,6 +194,32 @@ function readLog(file) {
   } catch {
     return [];
   }
+}
+
+/** PID del daemon que guarda `factory start` en el repo; 0 si no hay. */
+export function pidDelDaemon(repo) {
+  try {
+    return Number(readFileSync(join(repo, '.factory', 'factory.pid'), 'utf8').trim()) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** ¿Sigue vivo el proceso `pid`? Un PID no válido (0, negativo) es "no". */
+export function estaVivo(pid) {
+  if (!(pid > 0)) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === 'EPERM';
+  }
+}
+
+/** Espera (máx. 5 s) a que muera `pid`. No envía señales: para el proceso la factory. */
+export async function esperarFin(pid) {
+  const limite = Date.now() + 5000;
+  while (estaVivo(pid) && Date.now() < limite) await new Promise((r) => setTimeout(r, 50));
 }
 
 /** ¿Esta llamada a `gh` cambia algo en GitHub? */

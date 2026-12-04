@@ -33,7 +33,12 @@ export const AGENT_FILES = {
   '.claude/agents/ship.md': 'agente ship\n',
 };
 export const TEMPLATE = '## Qué cambia\n\n<resumen>\n\n## Por qué\n\nCloses #<N>\n';
-export const CLEAN_FILES = { ...AGENT_FILES, '.factory/pr-template.md': TEMPLATE };
+export const GITATTRIBUTES = '* text=auto eol=lf\n';
+export const CLEAN_FILES = {
+  ...AGENT_FILES,
+  '.factory/pr-template.md': TEMPLATE,
+  '.gitattributes': GITATTRIBUTES,
+};
 
 /**
  * Crea un sandbox.

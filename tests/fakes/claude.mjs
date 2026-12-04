@@ -74,7 +74,9 @@ if (action.hang) {
   process.stdout.write(
     `${JSON.stringify({ type: 'result', subtype: 'success', result: `fake ${agent}: ${action.verdict ?? 'sin veredicto'}` })}\n`,
   );
-  process.exit(action.exit ?? 0);
+  // No process.exit(): con stdout en pipe la escritura es asíncrona en Linux y el exit
+  // corta la salida a 64 KiB (la línea de 300 KB llegaba partida; ver A6).
+  process.exitCode = action.exit ?? 0;
 }
 
 function pickEnv() {

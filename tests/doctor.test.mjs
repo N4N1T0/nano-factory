@@ -22,6 +22,27 @@ test('preflight falla si la rama base no existe', (t) => {
   assert.match(r.stdout, /la rama base main no existe/);
 });
 
+test('preflight falla si falta .gitattributes en la rama base', (t) => {
+  const files = { ...CLEAN_FILES };
+  delete files['.gitattributes'];
+  const sb = sandbox(t, { issues: ISSUE, files });
+  const r = sb.run(['7', '--dry-run']);
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /falta \.gitattributes en la rama base/);
+});
+
+test('preflight falla si .gitattributes existe pero no fija eol=lf ni text=auto', (t) => {
+  // Un .gitattributes previo del repo: init no lo sobrescribe sin --force, así que la regla no se aplica.
+  const files = { ...CLEAN_FILES, '.gitattributes': '*.png binary\n' };
+  const sb = sandbox(t, { issues: ISSUE, files });
+  const r = sb.run(['7', '--dry-run']);
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /\.gitattributes en la rama base no fija eol=lf y text=auto/);
+  assert.match(r.stdout, /\* text=auto eol=lf/);
+  assert.match(r.stdout, /al principio del fichero/);
+  assert.match(r.stdout, /haz commit de \.gitattributes/);
+});
+
 test('preflight avisa si faltan labels pero no falla', (t) => {
   const sb = sandbox(t, {
     issues: ISSUE,

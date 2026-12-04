@@ -10,7 +10,10 @@ import {
   userExists,
 } from './github.js';
 import { harness as adapterFor, agentDir } from './harnesses/index.js';
+import { GITATTRIBUTES_CONTENIDO } from './init.js';
 import { resolveReviewers } from './pr.js';
+
+const GITATTRIBUTES_REGLA = GITATTRIBUTES_CONTENIDO.trim();
 
 export function preflight(config) {
   const checks = [];
@@ -77,6 +80,27 @@ export function preflight(config) {
     (err) => `no se pudo comprobar la plantilla de PR: ${err.message}`,
   );
 
+  // Sin la regla en la base, los worktrees no la ven y el fin de línea no queda fijado.
+  run(
+    checks,
+    () => {
+      const contenido = readBaseFile(repo, '.gitattributes', base);
+      if (contenido === null) {
+        return {
+          status: 'fail',
+          text: `falta .gitattributes en la rama base (ejecuta \`factory init\` y haz commit de .gitattributes en ${base})`,
+        };
+      }
+      return tieneReglaEol(contenido)
+        ? { status: 'ok', text: '.gitattributes en la rama base fija eol=lf y text=auto' }
+        : {
+            status: 'fail',
+            text: `.gitattributes en la rama base no fija eol=lf y text=auto: añade al principio del fichero \`${GITATTRIBUTES_REGLA}\` (al final, la regla \`*\` anularía los binary; factory init no lo sobrescribe si ya existe) y haz commit de .gitattributes en ${base}`,
+          };
+    },
+    (err) => `no se pudo comprobar .gitattributes: ${err.message}`,
+  );
+
   const dir = agentDir(config.harness);
   if (dir) {
     run(
@@ -117,6 +141,18 @@ function run(checks, fn, onError) {
     const e = onError ? onError(err) : err.message;
     checks.push(typeof e === 'string' ? { status: 'fail', text: e } : e);
   }
+}
+
+// Busca una regla `* ... text=auto ... eol=lf` (la que escribe init) entre las líneas útiles.
+function tieneReglaEol(texto) {
+  return texto
+    .split(/\r?\n/)
+    .map((linea) => linea.trim())
+    .filter((linea) => linea && !linea.startsWith('#'))
+    .some((linea) => {
+      const [patron, ...atributos] = linea.split(/\s+/);
+      return patron === '*' && atributos.includes('text=auto') && atributos.includes('eol=lf');
+    });
 }
 
 function missingLabelNames(config) {

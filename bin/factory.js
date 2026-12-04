@@ -50,6 +50,12 @@ function initMensaje(r) {
   if (r.settingsCreado) lineas.push(`  - ${r.settingsRuta}`);
   if (r.templateCreado) lineas.push(`  - .factory/pr-template.md`);
   if (r.gitignoreModificado) lineas.push(`  - .gitignore`);
+  if (r.gitattributesCreado) {
+    lineas.push(`  - .gitattributes`);
+    lineas.push(
+      'Aviso: .gitattributes no corrige ficheros que ya tengan CRLF en el repo. Si los hay: git add --renormalize . (en un commit aparte).',
+    );
+  }
   if (r.sinVerificar)
     lineas.push(
       `Aviso: harness ${r.harness} sin verificar; su comportamiento no está probado. Revísalo antes de confiar en él.`,

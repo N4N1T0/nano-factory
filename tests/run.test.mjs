@@ -2,9 +2,13 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { test } from 'node:test';
-import { AGENT_FILES, BASE_CONFIG, sandbox, TEMPLATE } from './helpers/sandbox.mjs';
+import { AGENT_FILES, BASE_CONFIG, GITATTRIBUTES, sandbox, TEMPLATE } from './helpers/sandbox.mjs';
 
-const FILES = { ...AGENT_FILES, '.factory/pr-template.md': TEMPLATE };
+const FILES = {
+  ...AGENT_FILES,
+  '.factory/pr-template.md': TEMPLATE,
+  '.gitattributes': GITATTRIBUTES,
+};
 
 // Directorio de ejecuciones de un issue en el repo del sandbox.
 function executionsDir(sb, number) {

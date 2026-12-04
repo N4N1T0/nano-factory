@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -240,4 +241,49 @@ test('--skills DIR copia las skills a .claude/skills', (t) => {
   ]);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(lee(sb, '.claude/skills/demo/SKILL.md'), 'skill demo\n');
+});
+
+const INIT_FLAGS = [
+  'init',
+  '--harness',
+  'claude',
+  '--repo',
+  'acme/widgets',
+  '--setup',
+  '',
+  '--gates',
+  '',
+];
+
+test('factory init escribe .gitattributes con fin de línea LF y lo lista para commitear', (t) => {
+  const sb = sandbox(t, BASE);
+  const r = sb.run(INIT_FLAGS);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(lee(sb, '.gitattributes'), '* text=auto eol=lf\n');
+  assert.match(r.stdout, /- \.gitattributes/);
+});
+
+test('sin --force no sobrescribe un .gitattributes distinto', (t) => {
+  const sb = sandbox(t, { ...BASE, files: { '.gitattributes': '*.png binary\n' } });
+  const r = sb.run(INIT_FLAGS);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(lee(sb, '.gitattributes'), '*.png binary\n');
+  assert.match(r.stdout, /no se han tocado.*\.gitattributes/);
+});
+
+test('con .gitattributes en la base, un clon con core.autocrlf=true deja los ficheros en LF', (t) => {
+  // Regresión de la PR #2 del repo de prueba: en Windows, core.autocrlf=true escribía CRLF en el worktree.
+  const sb = sandbox(t, BASE);
+  assert.equal(sb.run(INIT_FLAGS).code, 0);
+  sb.git('add', '-A');
+  sb.git('commit', '-q', '-m', 'factory init');
+  sb.git('push', '-q', 'origin', 'main');
+
+  const clon = join(sb.dir, 'clon');
+  execFileSync('git', ['clone', '-q', '-c', 'core.autocrlf=true', sb.origin, clon]);
+  const eol = execFileSync('git', ['ls-files', '--eol', 'README.md'], {
+    cwd: clon,
+    encoding: 'utf8',
+  });
+  assert.match(eol, /i\/lf\s+w\/lf\s+attr\/text=auto eol=lf\s+README\.md/);
 });

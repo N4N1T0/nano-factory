@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { AGENT_FILES, BASE_CONFIG, GITATTRIBUTES, sandbox, TEMPLATE } from './helpers/sandbox.mjs';
+import {
+  AGENT_FILES,
+  BASE_CONFIG,
+  esperarFin,
+  GITATTRIBUTES,
+  pidDelDaemon,
+  sandbox,
+  TEMPLATE,
+} from './helpers/sandbox.mjs';
 
 const FILES = {
   ...AGENT_FILES,
@@ -23,7 +31,7 @@ test('factory start con preflight fallido sale con 1 y no crea PID', (t) => {
   assert.ok(!existsSync(join(sb.repo, '.factory', 'factory.log')));
 });
 
-test('factory start con preflight correcto crea PID y log', (t) => {
+test('factory start con preflight correcto crea PID y log', async (t) => {
   const sb = sandbox(t, {
     files: FILES,
     config: {
@@ -33,18 +41,20 @@ test('factory start con preflight correcto crea PID y log', (t) => {
   });
 
   const r = sb.run(['start']);
-
-  assert.equal(r.code, 0, r.stderr);
-  assert.ok(existsSync(join(sb.repo, '.factory', 'factory.pid')));
-  assert.ok(existsSync(join(sb.repo, '.factory', 'factory.log')));
-
-  const pid = Number(readFileSync(join(sb.repo, '.factory', 'factory.pid'), 'utf8').trim());
-  assert.ok(pid > 0, `PID inválido: ${pid}`);
-
-  sb.run(['stop']);
+  const pid = pidDelDaemon(sb.repo);
+  try {
+    assert.equal(r.code, 0, r.stderr);
+    assert.ok(existsSync(join(sb.repo, '.factory', 'factory.pid')));
+    assert.ok(existsSync(join(sb.repo, '.factory', 'factory.log')));
+    assert.ok(pid > 0, `PID inválido: ${pid}`);
+  } finally {
+    // Se para aunque falle una aserción, y no se sigue hasta que el daemon ha muerto.
+    sb.run(['stop']);
+    await esperarFin(pid);
+  }
 });
 
-test('factory stop borra el PID y detiene el proceso', (t) => {
+test('factory stop borra el PID y detiene el proceso', async (t) => {
   const sb = sandbox(t, {
     files: FILES,
     config: {
@@ -54,12 +64,19 @@ test('factory stop borra el PID y detiene el proceso', (t) => {
   });
 
   const r1 = sb.run(['start']);
-  assert.equal(r1.code, 0, r1.stderr);
-  assert.ok(existsSync(join(sb.repo, '.factory', 'factory.pid')));
+  const pid = pidDelDaemon(sb.repo);
+  try {
+    assert.equal(r1.code, 0, r1.stderr);
+    assert.ok(existsSync(join(sb.repo, '.factory', 'factory.pid')));
 
-  const r2 = sb.run(['stop']);
-  assert.equal(r2.code, 0, r2.stderr);
-  assert.ok(!existsSync(join(sb.repo, '.factory', 'factory.pid')));
+    const r2 = sb.run(['stop']);
+    assert.equal(r2.code, 0, r2.stderr);
+    assert.ok(!existsSync(join(sb.repo, '.factory', 'factory.pid')));
+  } finally {
+    // Si una aserción falló antes del `stop`, el daemon sigue vivo: se para y se espera.
+    sb.run(['stop']);
+    await esperarFin(pid);
+  }
 });
 
 test('factory start sin PID previo: stop no falla', (t) => {

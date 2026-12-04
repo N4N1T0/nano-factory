@@ -43,7 +43,9 @@ export function spawnStream({
       }
     };
 
-    const child = spawn(cmd, args, { cwd, env, shell });
+    // En POSIX, el hijo lidera su propio grupo de procesos para que el timeout mate también a
+    // sus nietos (con shell, la shell y el comando). En Windows se usa taskkill /T.
+    const child = spawn(cmd, args, { cwd, env, shell, detached: process.platform !== 'win32' });
     // Si el proceso termina sin leer la entrada, escribir en ella da EPIPE: no es un fallo del paso.
     child.stdin.on('error', () => {});
     child.stdin.end(stdin);
@@ -97,6 +99,13 @@ export function spawnStream({
         // directorio de trabajo bloquea su borrado: se mata el árbol entero con taskkill.
         if (process.platform === 'win32' && child.pid) {
           spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+        } else if (child.pid) {
+          // Grupo de procesos (ver spawn): un PID negativo mata al líder y a todos sus hijos.
+          try {
+            process.kill(-child.pid, 'SIGKILL');
+          } catch {
+            // el grupo ya no existe
+          }
         }
         try {
           child.kill('SIGKILL');

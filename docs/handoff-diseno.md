@@ -283,9 +283,8 @@ Defaults: `factory-ready` (green), `factory-in-progress` (yellow), `factory-need
 
 ## 14. Open work
 
-- Done (sub-issues of #1): #2 skeleton and dry-run, #3 preflight and labels, #4 verify the CLIs, #5 manual run with command steps, #6 agent steps with claude, #7 `on_fail` loops and read-only review, #8 ship and PR, #9 daemon, #10 `factory init`, #11 codex and custom adapters (unverified).
+- Done (sub-issues of #1): #2 skeleton and dry-run, #3 preflight and labels, #4 verify the CLIs, #5 manual run with command steps, #6 agent steps with claude, #7 `on_fail` loops and read-only review, #8 ship and PR, #9 daemon, #10 `factory init`, #11 codex and custom adapters (unverified). Also done: #39 end of line and diff scope (see §2).
 - Open: #12, real end-to-end verification. It needs a person and a private test repo (create it with `gh repo create --private` once the user confirms).
-- Open: #39 part B, review checking the diff against the issue's scope. Part A (`.gitattributes`) is done; B is in progress: the scope list lives in `research.json` (`files`), checked by code in review.
 - Verify Codex and other harnesses before treating them as supported (codex not installed; see §7.1).
 - Out of scope for v1: concurrency > 1 (with a per-issue log) and reacting to PR comments.
 

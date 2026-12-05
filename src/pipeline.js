@@ -8,6 +8,7 @@ import {
   closeSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   openSync,
   readdirSync,
   readFileSync,
@@ -17,6 +18,7 @@ import {
   writeFileSync,
   writeSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { binCommand } from './bin.js';
 import { harness } from './harnesses/index.js';
@@ -40,10 +42,10 @@ const GIT_ENV = {
   GIT_CONFIG_NOSYSTEM: '1',
 };
 
-function git(args, { cwd = process.cwd() } = {}) {
+function git(args, { cwd = process.cwd(), env = {} } = {}) {
   const r = spawnSync('git', args, {
     cwd,
-    env: { ...process.env, ...GIT_ENV },
+    env: { ...process.env, ...GIT_ENV, ...env },
     encoding: 'utf8',
   });
   if (r.error) throw r.error;
@@ -168,6 +170,57 @@ function readArtefactOrLog(execDir, stepName) {
   return null;
 }
 
+// Índice temporal: captura también los no rastreados sin tocar el índice del worktree.
+function snapshotTree(wd) {
+  const dir = mkdtempSync(joinPath(tmpdir(), 'factory-index-'));
+  try {
+    const env = { GIT_INDEX_FILE: joinPath(dir, 'index') };
+    git(['add', '-A'], { cwd: wd, env });
+    return git(['write-tree'], { cwd: wd, env }).stdout.trim();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function readScope(execDir) {
+  try {
+    const { files } = JSON.parse(readFileSync(joinPath(execDir, 'research.json'), 'utf8'));
+    return Array.isArray(files) && files.length ? files : null;
+  } catch {
+    return null;
+  }
+}
+
+function normalizePath(p) {
+  return String(p).replace(/\\/g, '/').replace(/^\.\//, '');
+}
+
+function outOfScope(wd, baselineTree, files) {
+  const allowed = new Set(files.map(normalizePath));
+  const changed = git(
+    ['diff', '--name-only', '--ignore-cr-at-eol', baselineTree, snapshotTree(wd)],
+    { cwd: wd },
+  ).stdout;
+  return changed.split('\n').filter((f) => f && !allowed.has(f));
+}
+
+function checkScope(execDir, stepName, wd, baselineTree, prefix) {
+  const files = readScope(execDir);
+  if (!files) {
+    process.stdout.write(
+      `${prefix} aviso: research.json no trae "files"; no se comprueba el alcance del diff\n`,
+    );
+    return null;
+  }
+  const extra = outOfScope(wd, baselineTree, files);
+  if (!extra.length) return null;
+  const reason = `ficheros fuera del alcance: ${extra.join(', ')}`;
+  const file = joinPath(execDir, `${stepName}.json`);
+  const data = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify({ ...data, verdict: 'fail', reason }));
+  return { verdict: 'fail', reason };
+}
+
 function runShellCommand(command, { cwd, env, timeoutMs }) {
   const r = spawnSync(command, [], {
     shell: true,
@@ -222,7 +275,7 @@ function runCommandStep(step, { worktree: wd, execDir, env }) {
 
 async function runAgentStep(
   step,
-  { worktree: wd, execDir, env, harnessName, harnessCommand, number },
+  { worktree: wd, execDir, env, harnessName, harnessCommand, number, baselineTree },
 ) {
   const adapter = harness(harnessName);
   if (!adapter?.command) {
@@ -312,6 +365,9 @@ async function runAgentStep(
   if (verdict === null) {
     return { verdict: 'fail', log: `el paso "${step.name}" no escribió "${step.name}.json"` };
   }
+  if (step.name === 'review' && verdict.verdict === 'pass') {
+    return checkScope(execDir, step.name, wd, baselineTree, prefix) ?? verdict;
+  }
   return verdict;
 }
 
@@ -382,6 +438,8 @@ export async function processIssue(config, issue, { force } = {}) {
     }
   }
 
+  const baselineTree = snapshotTree(wtd);
+
   // 3. Bucle de pasos.
   const steps = config.pipeline.steps;
   const maxIterations = config.pipeline.max_iterations;
@@ -417,6 +475,7 @@ export async function processIssue(config, issue, { force } = {}) {
         harnessName: config.harness,
         harnessCommand: config.harness_command,
         number,
+        baselineTree,
       });
     }
     const reason = oneLine(result.reason ?? result.log ?? '');

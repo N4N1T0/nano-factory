@@ -644,6 +644,7 @@ test('A1: el log de un run de tres pasos con ruido es corto y sin JSON crudo', (
     '#7 [implement] pass',
     '#7 [review] inicio',
     '#7 [review]   El diff cumple el plan.',
+    '#7 [review] aviso: research.json no trae "files"; no se comprueba el alcance del diff',
     '#7 [review] pass',
   ]);
 });
@@ -917,6 +918,74 @@ test('review que modifica el worktree falla aunque su veredicto sea pass', (t) =
   const comment = lastComment(sb, 7);
   assert.ok(comment);
   assert.match(comment.body, /modificó el worktree/);
+});
+
+const SCOPE_STEPS = [
+  { name: 'research', agent: 'research' },
+  { name: 'implement', agent: 'implement' },
+  { name: 'review', agent: 'review', on_fail: 'implement' },
+];
+
+test('alcance: un fichero fuera de research.json files hace fallar review y vuelve a implement', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: { ...BASE_CONFIG, pipeline: { max_iterations: 1, steps: SCOPE_STEPS } },
+    claude: {
+      research: { verdict: 'pass', extra: { files: ['src/a.js'] } },
+      implement: { verdict: 'pass', edit: { 'src/a.js': 'a\n', 'fuera.txt': 'x\n' } },
+      review: { verdict: 'pass' },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  const reviewLines = r.stdout.split('\n').filter((l) => l.startsWith('#7 [review] fail'));
+  assert.equal(reviewLines.length, 2);
+  assert.match(reviewLines[0], /fuera del alcance: fuera\.txt$/);
+  assert.equal(sb.claudeCalls().filter((c) => c.agent === 'implement').length, 2);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
+  assert.match(lastComment(sb, 7).body, /fuera del alcance: fuera\.txt/);
+});
+
+test('alcance: un diff dentro de la lista pasa, y lo que deja setup no cuenta', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: { setup: ['echo lock > setup.lock'], steps: SCOPE_STEPS },
+    },
+    claude: {
+      research: { verdict: 'pass', extra: { files: ['src/a.js', 'tests/a.test.js'] } },
+      implement: { verdict: 'pass', edit: { 'src/a.js': 'a\n', 'tests/a.test.js': 't\n' } },
+      review: { verdict: 'pass' },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /#7 \[review\] pass/);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
+});
+
+test('alcance: sin files en research.json review pasa con aviso', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: { ...BASE_CONFIG, pipeline: { steps: SCOPE_STEPS } },
+    claude: {
+      research: { verdict: 'pass' },
+      implement: { verdict: 'pass', edit: { 'cualquiera.txt': 'x\n' } },
+      review: { verdict: 'pass' },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /#7 \[review\] aviso: research\.json no trae "files"/);
+  assert.match(r.stdout, /#7 \[review\] pass/);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
 });
 
 test('agotar max_iterations incluye el último review.json en el comentario', (t) => {

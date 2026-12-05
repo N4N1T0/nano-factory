@@ -39,6 +39,7 @@ A minimal npm package that is installed in a GitHub repository and runs in the b
 | PR already open | The claim rejects, with a comment, an issue that already has an open PR from `factory/issue-N`. With `--force`, the code runs `push --force-with-lease` and updates that PR instead of opening another. |
 | Fresh base | `git fetch origin <base>` before creating each worktree. |
 | Review does not edit | Agent with read-only `tools:` (verified in §7.1) and, after the step, the pipeline compares `git status`: if it changed, the step fails. |
+| Diff scope (issue #39) | `research` writes `files` in `research.json`: the repo-relative paths the issue may touch. After the `review` agent passes, the pipeline compares the diff with that list in code: if it touches a file outside it, `review` fails as if the agent had written `fail` (back through `on_fail`, counts towards `max_iterations`), `review.json` is rewritten with `verdict: fail` and a `reason` naming the files, and the log line shows them. The diff is taken against the worktree state after `setup`, so files left by `setup` (a lockfile from `npm ci`) do not count; untracked files do, and CR-only changes are ignored. Without `files` (missing or empty) the step passes with a warning in the log. The review prompt also mentions the scope: the prompt explains, the code decides. |
 | Who marks ready | Before the claim, the daemon checks that the actor of the latest `labeled` event for `factory-ready` has write permission. If not, it removes the label and comments. |
 | PR mentions | Configurable in `pr.reviewers`: an explicit list, `auto` (detects bots in `.github/workflows`) or `none`. Validated against the `@user` format. |
 | No GitHub Actions review | The user does not want a review workflow in Actions. Review is done by the agent's `review` step and, optionally, by a bot mentioned in the PR. |
@@ -71,9 +72,9 @@ If the process dies with an issue in `factory-in-progress`, the next daemon star
 | Step | Type | What it does | Artefact | On failure |
 | --- | --- | --- | --- | --- |
 | triage | agent | Decides whether the issue has enough information. | triage.json (pass / needs_info) | needs_info ends the flow |
-| research | agent | Gathers context from the repo and writes a plan. | plan.md, research.json | — |
+| research | agent | Gathers context from the repo and writes a plan and the diff scope. | plan.md, research.json (pass + files) | — |
 | implement | agent | Implements the plan and fixes whatever was flagged. | implement.json | — |
-| review | agent | Compares the diff with plan.md and the issue. Does not edit. | review.json (pass / fail) | back to implement |
+| review | agent + code | Compares the diff with plan.md and the issue. Does not edit. The code then fails it if the diff touches files outside `files` in research.json (§2, diff scope). | review.json (pass / fail) | back to implement |
 | gates | command | Runs the `gates` commands, e.g. npm test and npm run lint. | gates.log on failure | back to implement |
 | ship | agent + code (see [ADR 0001](adr/0001-ship-redacta-codigo-publica.md)) | The agent drafts title and body from the template and mentions; the code commits, pushes and opens the PR. | ship.json (pass + title + body) | ends in failed |
 
@@ -88,6 +89,7 @@ If the process dies with an issue in `factory-in-progress`, the next daemon star
 - `command` steps write `<step>.log` only when they fail, and delete it when they pass.
 - Environment variables: `FACTORY_ISSUE`, `FACTORY_RUN_DIR`, `FACTORY_BRANCH`, `FACTORY_PROMPT_FILE` (points to the step's context.md).
 - The artefact is named after the step, not the agent. Step names are unique.
+- `research.json` also carries `files`: an array of paths relative to the repo root that the issue may touch (code, tests, docs, new files). It is the diff scope that the `review` step checks (§2). Paths are compared exactly, after turning `\` into `/` and dropping a leading `./`; there are no globs or directories.
 - The step with `pr: true` also writes `title` and `body` into its `<step>.json`. The code uses those fields to open the PR.
 
 ## 6. Example factory.yaml
@@ -276,6 +278,7 @@ Defaults: `factory-ready` (green), `factory-in-progress` (yellow), `factory-need
 - **Raw stream on disk:** `stream/<step>.jsonl` holds tool output (file contents, command output) and can reach several MB per step. It stays under `.factory/` (ignored by git) and is kept with its execution directory, with no retention limit.
 - **App mentions:** `gh` cannot confirm whether an app is installed on the repo. Those mentions always come out as warnings.
 - **PR drafted by an agent:** the text may be inaccurate. Review the first results.
+- **Diff scope:** it is only as good as research's `files`. A list that misses a legitimate file (a test, a fixture) sends implement round the loop until `max_iterations`; the check only runs in a step named `review`, and only when research wrote the list. A file renamed by implement counts under its new path.
 - **End of line:** `.gitattributes` only protects content committed after it exists. A repo that already has CRLF in the index keeps it until `git add --renormalize .` is run. With `eol=lf`, Windows checkouts are LF too, so `.bat`/`.cmd` files may need `eol=crlf`; not done in v1.
 
 ## 14. Open work

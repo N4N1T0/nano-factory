@@ -40,5 +40,8 @@ _Avoid_: run.
 
 **Review (step)**: the agent step that compares the diff with the plan and the issue.
 
+**Scope**: the files an issue may touch, listed by research in `files` of `research.json`. The review step fails if the diff leaves it.
+_Avoid_: allow list, whitelist.
+
 **PR under review**: the state of an issue whose PR is open and waiting for a human (label `factory-review`).
 _Avoid_: review, on its own.

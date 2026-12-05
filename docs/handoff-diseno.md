@@ -201,8 +201,9 @@ Current `tools:` per agent: `triage`, `research` and `ship` have `Read, Glob, Gr
 
 - Precedence between `permissions.deny` in settings and the same tool in `--allowedTools`. The usual assumption is that `deny` wins; do not rely on it. Pending test: in a temporary folder whose `.claude/settings.json` denies `Bash(echo:*)`, run `claude -p --allowedTools "Bash(echo:*)" --permission-prompts none` with a prompt that asks it to run `echo`; repeat without `--allowedTools`; check `result.permission_denials` in each case.
 - Whether a pattern in `tools:` (`Bash(git diff:*)`) limits the agent to that command; §7.1 only verifies the plain `tools: Read, Glob, Grep` format.
-- Whether an untrusted folder makes Claude ignore the worktree's `.claude/settings.json` (the reason for `--allowedTools`).
 - Whether a user `defaultMode` applies to `claude -p` on a given machine. Compare a run with `--permission-mode manual` against one without it.
+
+**Verified in #12** (2026-12-05, Claude Code 2.1.337): an untrusted worktree makes Claude ignore `permissions.allow` from its `.claude/settings.json` (each step logs `Ignoring N permissions.allow entries ... this workspace has not been trusted`). With `--allowedTools` the agents still worked: implement edited files and ran `npm test`, review read the diff. Whether `deny` is also ignored was not checked.
 
 **Known risks:**
 
@@ -279,15 +280,17 @@ Defaults: `factory-ready` (green), `factory-in-progress` (yellow), `factory-need
 - **App mentions:** `gh` cannot confirm whether an app is installed on the repo. Those mentions always come out as warnings.
 - **PR drafted by an agent:** the text may be inaccurate. Review the first results.
 - **Diff scope:** it is only as good as research's `files`. A list that misses a legitimate file (a test, a fixture) sends implement round the loop until `max_iterations`; the check only runs in a step named `review`, and only when research wrote the list. A file renamed by implement counts under its new path.
+- **Git identity:** ship commits in code with the git identity of the machine running the factory. Preflight does not check `user.name`/`user.email`; on a machine without them `git commit` fails at ship (found in #12; set them in the target repo or globally).
+- **`init` on a configured repo:** it refuses if `factory.yaml` exists, and `--force` is the only way to pick up template changes (new agent prompts, `.gitattributes`). `--force` regenerates every file from the defaults, so review the diff before committing.
 - **End of line:** `.gitattributes` only protects content committed after it exists. A repo that already has CRLF in the index keeps it until `git add --renormalize .` is run. With `eol=lf`, Windows checkouts are LF too, so `.bat`/`.cmd` files may need `eol=crlf`; not done in v1.
 
 ## 14. Open work
 
 - Done (sub-issues of #1): #2 skeleton and dry-run, #3 preflight and labels, #4 verify the CLIs, #5 manual run with command steps, #6 agent steps with claude, #7 `on_fail` loops and read-only review, #8 ship and PR, #9 daemon, #10 `factory init`, #11 codex and custom adapters (unverified). Also done: #39 end of line and diff scope (see §2).
-- Open: #12, real end-to-end verification. It needs a person and a private test repo (create it with `gh repo create --private` once the user confirms).
+- Done: #12, real end-to-end verification on the private repo `N4N1T0/nano-factory-e2e`: `factory init`, `--dry-run`, an issue through every step to `factory-review` with a correct PR (diff limited to research's `files`), a vague issue to `factory-needs-info` picked up by the daemon, and `start`/`stop`. Findings in §7.2 and §13.
 - Verify Codex and other harnesses before treating them as supported (codex not installed; see §7.1).
 - Out of scope for v1: concurrency > 1 (with a per-issue log) and reacting to PR comments.
 
 ## 15. How to continue
 
-The v1 tickets in #1 are implemented except the real end-to-end check (#12); new work comes as separate issues. Start from the structure in section 9, review the decisions in section 2 and the open work in section 14, and ask the user before renaming labels or agents.
+The v1 tickets in #1 are implemented and verified end to end (#12); new work comes as separate issues. Start from the structure in section 9, review the decisions in section 2 and the open work in section 14, and ask the user before renaming labels or agents.

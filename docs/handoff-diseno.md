@@ -236,7 +236,7 @@ factory/
 │   ├── git.js              (git(), createWorktree, removeWorktree, snapshotTree, commitAll; fixed factory identity)
 │   ├── github.js           (gh wrapper: gh(), getIssue() with comments, listReady(), labelActorCanWrite())
 │   ├── lock.js             (per-issue lock with PID and orphaned-lock detection)
-│   ├── run.js              (runIssue with lock, runManual by number)
+│   ├── run.js              (executeIssue: lock, claim, open-PR check, pipeline, ship or finalise; runManual by number)
 │   ├── pipeline.js         (processIssue: worktree, step loop, on_fail, context, verdicts)
 │   ├── stream.js           (spawn with live output and a per-harness formatter)
 │   ├── daemon.js           (start-up: ensureLabels and recovery; runLoop with setInterval and busy flag)

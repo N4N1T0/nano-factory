@@ -233,6 +233,7 @@ factory/
 ├── bin/factory.js          (CLI: command switch)
 ├── src/
 │   ├── config.js           (loads factory.yaml, DEFAULT_STEPS, DEFAULT_LABELS, validation)
+│   ├── git.js              (git(), createWorktree, removeWorktree, snapshotTree, commitAll; fixed factory identity)
 │   ├── github.js           (gh wrapper: gh(), getIssue() with comments, listReady(), labelActorCanWrite())
 │   ├── lock.js             (per-issue lock with PID and orphaned-lock detection)
 │   ├── run.js              (runIssue with lock, runManual by number)
@@ -283,7 +284,7 @@ Defaults: `factory-ready` (green), `factory-in-progress` (yellow), `factory-need
 - **App mentions:** `gh` cannot confirm whether an app is installed on the repo. Those mentions always come out as warnings.
 - **PR drafted by an agent:** the text may be inaccurate. Review the first results.
 - **Diff scope:** it is only as good as research's `files`. A list that misses a legitimate file (a test, a fixture) sends implement round the loop until `max_iterations`; the check only runs in a step named `review`, and only when research wrote the list. A file renamed by implement counts under its new path.
-- **Git identity:** the factory commits as `factory <factory@example.invalid>` (`GIT_AUTHOR_*` and `GIT_COMMITTER_*` set in `src/pr.js`, `src/pipeline.js` and `src/run.js`), so it needs no `user.name`/`user.email` on the machine. The identity is fixed and not configurable; the PR author on GitHub is still the `gh` user.
+- **Git identity:** the factory commits as `factory <factory@example.invalid>` (`GIT_AUTHOR_*` and `GIT_COMMITTER_*` set in `src/git.js`), so it needs no `user.name`/`user.email` on the machine. The identity is fixed and not configurable; the PR author on GitHub is still the `gh` user.
 - **`init` on a configured repo:** without `--force` it only adds missing files and lists the ones that differ from the templates (§8). Picking up a changed template still means `--force`, which regenerates every file, `factory.yaml` included, so review the diff before committing.
 - **End of line:** `.gitattributes` only protects content committed after it exists. A repo that already has CRLF in the index keeps it until `git add --renormalize .` is run. With `eol=lf`, Windows checkouts are LF too, so `.bat`/`.cmd` files may need `eol=crlf`; not done in v1.
 

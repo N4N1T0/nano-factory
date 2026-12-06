@@ -280,7 +280,7 @@ Defaults: `factory-ready` (green), `factory-in-progress` (yellow), `factory-need
 - **App mentions:** `gh` cannot confirm whether an app is installed on the repo. Those mentions always come out as warnings.
 - **PR drafted by an agent:** the text may be inaccurate. Review the first results.
 - **Diff scope:** it is only as good as research's `files`. A list that misses a legitimate file (a test, a fixture) sends implement round the loop until `max_iterations`; the check only runs in a step named `review`, and only when research wrote the list. A file renamed by implement counts under its new path.
-- **Git identity:** ship commits in code with the git identity of the machine running the factory. Preflight does not check `user.name`/`user.email`; on a machine without them `git commit` fails at ship (found in #12; set them in the target repo or globally).
+- **Git identity:** the factory commits as `factory <factory@example.invalid>` (`GIT_AUTHOR_*` and `GIT_COMMITTER_*` set in `src/pr.js`, `src/pipeline.js` and `src/run.js`), so it needs no `user.name`/`user.email` on the machine. The identity is fixed and not configurable; the PR author on GitHub is still the `gh` user.
 - **`init` on a configured repo:** it refuses if `factory.yaml` exists, and `--force` is the only way to pick up template changes (new agent prompts, `.gitattributes`). `--force` regenerates every file from the defaults, so review the diff before committing.
 - **End of line:** `.gitattributes` only protects content committed after it exists. A repo that already has CRLF in the index keeps it until `git add --renormalize .` is run. With `eol=lf`, Windows checkouts are LF too, so `.bat`/`.cmd` files may need `eol=crlf`; not done in v1.
 

@@ -110,8 +110,7 @@ test('el daemon rechaza un issue con PR abierta: factory-failed y comentario', a
   try {
     assert.equal(r.code, 0, r.stderr);
     for (let i = 0; i < 100; i++) {
-      const names = (sb.ghState().issues[7].labels ?? []).map((l) => l.name);
-      if (names.includes('factory-failed')) break;
+      if (sb.ghState().issues[7].comments?.length) break;
       await new Promise((ok) => setTimeout(ok, 200));
     }
     const issue = sb.ghState().issues[7];

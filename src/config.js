@@ -36,6 +36,16 @@ const DEFAULTS = {
   pr_template: '.factory/pr-template.md',
 };
 
+// Limpieza de worktrees y ramas de issues con PR mergeada. Desactivada por defecto.
+const CLEANUP_DEFAULTS = {
+  enabled: false,
+  worktrees: true,
+  local_branches: true,
+  remote_branches: true,
+  after_hours: 24,
+  interval_minutes: 60,
+};
+
 const TOP_KEYS = [
   'repo',
   'base',
@@ -46,6 +56,7 @@ const TOP_KEYS = [
   'labels',
   'pipeline',
   'pr',
+  'cleanup',
 ];
 const PIPELINE_KEYS = ['max_iterations', 'step_timeout_minutes', 'setup', 'steps'];
 const STEP_KEYS = ['name', 'agent', 'command', 'on_fail', 'timeout_minutes', 'pr'];
@@ -110,6 +121,7 @@ export function normalizeConfig(raw) {
   const labels = normalizeLabels(raw.labels, problems);
   const pipeline = normalizePipeline(raw.pipeline, problems);
   const pr = normalizePr(raw.pr, problems);
+  const cleanup = normalizeCleanup(raw.cleanup, problems);
 
   if (problems.length) throw new ConfigError(problems);
   return {
@@ -122,6 +134,7 @@ export function normalizeConfig(raw) {
     labels,
     pipeline,
     pr,
+    cleanup,
   };
 }
 
@@ -172,6 +185,33 @@ function normalizeLabels(raw, problems) {
     else seen.set(lower, key);
   }
   return labels;
+}
+
+function normalizeCleanup(raw, problems) {
+  if (raw === undefined) return { ...CLEANUP_DEFAULTS };
+  if (!isObject(raw)) {
+    problems.push('`cleanup` debe ser un mapa');
+    return { ...CLEANUP_DEFAULTS };
+  }
+  unknownKeys(raw, Object.keys(CLEANUP_DEFAULTS), 'cleanup.', problems);
+  const out = { ...CLEANUP_DEFAULTS };
+  for (const key of ['enabled', 'worktrees', 'local_branches', 'remote_branches']) {
+    if (raw[key] === undefined) continue;
+    if (typeof raw[key] !== 'boolean') problems.push(`\`cleanup.${key}\` debe ser true o false`);
+    else out[key] = raw[key];
+  }
+  out.after_hours = optPositive(raw, 'after_hours', CLEANUP_DEFAULTS.after_hours, problems, {
+    allowZero: true,
+    path: 'cleanup.',
+  });
+  out.interval_minutes = optPositive(
+    raw,
+    'interval_minutes',
+    CLEANUP_DEFAULTS.interval_minutes,
+    problems,
+    { integer: true, path: 'cleanup.' },
+  );
+  return out;
 }
 
 function normalizePipeline(raw, problems) {

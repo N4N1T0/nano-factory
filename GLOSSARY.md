@@ -36,6 +36,9 @@ _Avoid_: run.
 
 **Retry**: a new execution on an issue that already had one, starting from scratch.
 
+**Clean-up**: removing the worktree and branches of an execution whose PR has merged. Only merged PRs qualify.
+_Avoid_: purge, prune.
+
 ## Review
 
 **Review (step)**: the agent step that compares the diff with the plan and the issue.

@@ -190,6 +190,23 @@ if (is('issue', 'list')) {
   if (body !== undefined) pull.body = body;
   save();
   out('');
+} else if (is('pr', 'list')) {
+  // Como gh real: --state (open, closed, merged, all) y --head filtran; --json elige campos.
+  const estado = (flag('--state') ?? 'open').toLowerCase();
+  const head = flag('--head');
+  const prs = (state.pulls ?? [])
+    .map((p) => ({
+      number: p.number,
+      headRefName: p.head?.ref ?? '',
+      state: p.merged_at ? 'MERGED' : String(p.state ?? 'open').toUpperCase(),
+      mergedAt: p.merged_at ?? null,
+    }))
+    .filter(
+      (p) =>
+        (estado === 'all' || p.state.toLowerCase() === estado) &&
+        (head === undefined || p.headRefName === head),
+    );
+  out(JSON.stringify(prs.map((p) => pick(p, flag('--json')))));
 } else if (is('api')) {
   api(args[1]);
 } else {

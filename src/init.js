@@ -2,6 +2,7 @@
 // Pide harness, repo, comandos de setup, gates y, con `custom`, la plantilla de comando;
 // escribe factory.yaml, copia los agentes por defecto, genera los permisos de Claude,
 // copia la plantilla de PR, actualiza .gitignore, escribe .gitattributes y crea los labels que faltan.
+// En un repo ya configurado no pregunta ni reescribe factory.yaml: solo crea lo que falta.
 
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
@@ -9,7 +10,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { stringify } from 'yaml';
 
-import { CONFIG_FILE, DEFAULT_LABELS, HARNESSES } from './config.js';
+import { CONFIG_FILE, DEFAULT_LABELS, HARNESSES, loadConfig } from './config.js';
 import { plantillaProblema } from './harnesses/custom.js';
 import { agentDir, harness as resolver } from './harnesses/index.js';
 import { ensureLabels } from './labels.js';
@@ -98,11 +99,34 @@ export function claudeSettings(gatesCommands = []) {
   return `${JSON.stringify({ permissions: { allow, deny } }, null, 2)}\n`;
 }
 
-// Escribe el archivo salvo que ya exista y no haya --force. Devuelve true si lo escribió.
-function escribirArchivo(ruta, contenido, force) {
-  if (existsSync(ruta) && !force) return false;
-  mkdirSync(dirname(ruta), { recursive: true });
-  writeFileSync(ruta, contenido);
+// Busca una regla `* ... text=auto ... eol=lf` (la que escribe init) entre las líneas útiles.
+export function tieneReglaEol(texto) {
+  return texto
+    .split(/\r?\n/)
+    .map((linea) => linea.trim())
+    .filter((linea) => linea && !linea.startsWith('#'))
+    .some((linea) => {
+      const [patron, ...atributos] = linea.split(/\s+/);
+      return patron === '*' && atributos.includes('text=auto') && atributos.includes('eol=lf');
+    });
+}
+
+// Escribe el archivo salvo que ya exista y no haya --force; si existe y no coincide, lo anota en `difieren`.
+function escribirArchivo(
+  cwd,
+  ruta,
+  contenido,
+  force,
+  difieren,
+  coincide = (texto) => texto === contenido,
+) {
+  const abs = join(cwd, ruta);
+  if (existsSync(abs) && !force) {
+    if (!coincide(readFileSync(abs, 'utf8'))) difieren.push(ruta);
+    return false;
+  }
+  mkdirSync(dirname(abs), { recursive: true });
+  writeFileSync(abs, contenido);
   return true;
 }
 
@@ -139,15 +163,30 @@ function leerStdin() {
 
 export const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
-export async function init(cwd, opts = {}) {
-  const { force = false } = opts;
+const BANDERAS_DE_CONFIG = ['harness', 'repo', 'setup', 'gates', 'command'];
 
-  const configFile = join(cwd, CONFIG_FILE);
-  if (existsSync(configFile) && !force) {
-    throw new Error(`Ya existe ${CONFIG_FILE}. Usa \`factory init --force\` para sobrescribir.`);
+// Repo ya configurado: factory.yaml es del usuario, se lee y no se reescribe.
+function desdeConfig(cwd, opts) {
+  const banderas = BANDERAS_DE_CONFIG.filter((b) => opts[b] !== undefined);
+  if (banderas.length) {
+    throw new Error(
+      `Ya existe ${CONFIG_FILE}: ${banderas.map((b) => `--${b}`).join(', ')} solo vale con --force, que lo sobrescribe.`,
+    );
   }
+  const config = loadConfig(cwd);
+  return {
+    harness: config.harness,
+    repo: config.repo,
+    labels: config.labels,
+    gatesCommands: config.pipeline.steps
+      .filter((s) => s.type === 'command')
+      .flatMap((s) => s.command),
+    yaml: null,
+  };
+}
 
-  // Valores que pueden venir por bandera; lo que falte se pregunta por stdin.
+// Valores que pueden venir por bandera; lo que falte se pregunta por stdin.
+async function desdeAsistente(opts) {
   let harness = opts.harness;
   let repo = opts.repo;
   let setupTexto = opts.setup;
@@ -192,6 +231,27 @@ export async function init(cwd, opts = {}) {
 
   const setupCommands = splitCommands(setupTexto);
   const gatesCommands = splitCommands(gatesTexto);
+  return {
+    harness,
+    repo,
+    labels: DEFAULT_LABELS,
+    gatesCommands,
+    yaml: factoryYaml(
+      repo,
+      harness,
+      setupCommands,
+      gatesCommands,
+      harness === 'custom' ? plantilla : null,
+    ),
+  };
+}
+
+export async function init(cwd, opts = {}) {
+  const { force = false } = opts;
+  const configFile = join(cwd, CONFIG_FILE);
+  const { harness, repo, labels, gatesCommands, yaml } =
+    existsSync(configFile) && !force ? desdeConfig(cwd, opts) : await desdeAsistente(opts);
+
   const adaptador = resolver(harness);
   // factory solo carga los agentes de la carpeta del harness: otra carpeta quedaría sin uso.
   // Un harness sin carpeta de agentes (custom) los gestiona su plantilla de comando.
@@ -207,22 +267,14 @@ export async function init(cwd, opts = {}) {
     throw new Error(`--skills no aplica al harness ${harness}: no tiene skills.`);
   }
   const omitidos = [];
+  const difieren = [];
 
   if (opts.skillsDir && !existsSync(resolve(cwd, opts.skillsDir))) {
     throw new Error(`No existe la carpeta de skills: ${opts.skillsDir}`);
   }
 
-  // 1. factory.yaml (ya se comprobó arriba que se puede sobrescribir).
-  writeFileSync(
-    configFile,
-    factoryYaml(
-      repo,
-      harness,
-      setupCommands,
-      gatesCommands,
-      harness === 'custom' ? plantilla : null,
-    ),
-  );
+  // 1. factory.yaml: solo si no existía o hay --force.
+  if (yaml) writeFileSync(configFile, yaml);
 
   // 2. Agentes por defecto en la carpeta del harness (sin --force no se sobrescriben).
   const creados = [];
@@ -230,21 +282,14 @@ export async function init(cwd, opts = {}) {
     for (const archivo of readdirSync(AGENT_TEMPLATES).filter((f) => f.endsWith('.md'))) {
       const ruta = posix.join(agentesDestino, archivo);
       const contenido = readFileSync(join(AGENT_TEMPLATES, archivo), 'utf8');
-      if (escribirArchivo(join(cwd, ruta), contenido, force)) creados.push(ruta);
-      else omitidos.push(ruta);
+      if (escribirArchivo(cwd, ruta, contenido, force, difieren)) creados.push(ruta);
     }
   }
 
   // 3. Permisos del harness (solo Claude: .claude/settings.json).
-  let settingsCreado = false;
-  if (adaptador.permissions) {
-    settingsCreado = escribirArchivo(
-      join(cwd, adaptador.permissions),
-      claudeSettings(gatesCommands),
-      force,
-    );
-    if (!settingsCreado) omitidos.push(adaptador.permissions);
-  }
+  const settingsCreado =
+    !!adaptador.permissions &&
+    escribirArchivo(cwd, adaptador.permissions, claudeSettings(gatesCommands), force, difieren);
 
   // 4. Skills (opcional): cada entrada de la carpeta indicada va a la carpeta de skills del harness.
   const skills = [];
@@ -265,28 +310,31 @@ export async function init(cwd, opts = {}) {
 
   // 5. Plantilla de PR.
   const templateCreado = escribirArchivo(
-    join(cwd, PR_TEMPLATE_DEST),
+    cwd,
+    PR_TEMPLATE_DEST,
     readFileSync(PR_TEMPLATE, 'utf8'),
     force,
+    difieren,
   );
-  if (!templateCreado) omitidos.push(PR_TEMPLATE_DEST);
 
   // 6. .gitignore (idempotente).
   const gitignoreModificado = actualizarGitignore(cwd);
 
-  // 6b. .gitattributes (sin --force no se sobrescribe uno distinto).
+  // 6b. .gitattributes: uno existente solo difiere si le falta la regla de fin de línea.
   const gitattributesCreado = escribirArchivo(
-    join(cwd, GITATTRIBUTES_DEST),
+    cwd,
+    GITATTRIBUTES_DEST,
     GITATTRIBUTES_CONTENIDO,
     force,
+    difieren,
+    tieneReglaEol,
   );
-  if (!gitattributesCreado) omitidos.push(GITATTRIBUTES_DEST);
 
   // 7. Labels que faltan en GitHub. Si no se pueden crear, se avisa sin deshacer lo escrito.
   let labelsCreados = [];
   let labelsError = null;
   try {
-    labelsCreados = ensureLabels({ repo, labels: DEFAULT_LABELS })
+    labelsCreados = ensureLabels({ repo, labels })
       .filter((l) => l.missing)
       .map((l) => l.name);
   } catch (err) {
@@ -297,9 +345,10 @@ export async function init(cwd, opts = {}) {
     repo,
     harness,
     sinVerificar: !adaptador.verified,
-    configFile: CONFIG_FILE,
+    configFile: yaml ? CONFIG_FILE : null,
     creados,
     omitidos,
+    difieren,
     skills,
     settingsCreado,
     settingsRuta: adaptador.permissions,

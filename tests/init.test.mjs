@@ -12,6 +12,10 @@ function lee(sb, ruta) {
   return readFileSync(join(sb.repo, ruta), 'utf8');
 }
 
+function plantillaAgente(nombre) {
+  return readFileSync(new URL(`../templates/agents/${nombre}.md`, import.meta.url), 'utf8');
+}
+
 function pasos(cfg) {
   return cfg.pipeline.steps;
 }
@@ -112,16 +116,79 @@ test('sin setup ni gates el factory.yaml generado es válido para factory', (t) 
   assert.equal(sb.run(['labels', '--dry-run']).code, 0);
 });
 
-test('factory init sin --force falla si ya existe factory.yaml', (t) => {
-  const sb = sandbox(t, { config: { repo: 'acme/widgets' }, issues: {} });
+test('en un repo configurado, init sin --force crea solo lo que falta', (t) => {
+  const yaml = 'repo: acme/widgets\n# mi configuración\n';
+  const sb = sandbox(t, {
+    config: yaml,
+    issues: {},
+    files: { '.claude/agents/triage.md': plantillaAgente('triage') },
+  });
   const r = sb.run(['init']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(lee(sb, 'factory.yaml'), yaml);
+  assert.equal(lee(sb, '.claude/agents/triage.md'), plantillaAgente('triage'));
+  assert.equal(lee(sb, '.claude/agents/research.md'), plantillaAgente('research'));
+  assert.equal(lee(sb, '.gitattributes'), '* text=auto eol=lf\n');
+  const commitear = r.stdout.split('Luego')[0];
+  assert.match(commitear, /- \.claude\/agents\/research\.md/);
+  assert.match(commitear, /- \.gitattributes/);
+  assert.doesNotMatch(commitear, /factory\.yaml|triage\.md/);
+  assert.doesNotMatch(r.stdout, /Difieren/);
+  assert.ok(sb.ghState().labels.some((l) => l.name === 'factory-ready'));
+});
+
+test('en un repo configurado, un agente modificado no se toca y se lista como distinto', (t) => {
+  const sb = sandbox(t, {
+    config: { repo: 'acme/widgets' },
+    issues: {},
+    files: { '.claude/agents/triage.md': 'MIO\n', '.gitattributes': '*.png binary\n' },
+  });
+  const r = sb.run(['init']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(lee(sb, '.claude/agents/triage.md'), 'MIO\n');
+  assert.equal(lee(sb, '.gitattributes'), '*.png binary\n');
+  const difieren = r.stdout.match(/^Difieren de la plantilla.*$/m)?.[0] ?? '';
+  assert.match(difieren, /--force/);
+  assert.match(difieren, /\.claude\/agents\/triage\.md/);
+  assert.match(difieren, /\.gitattributes/);
+  assert.doesNotMatch(difieren, /research\.md|settings\.json|pr-template/);
+});
+
+test('en un repo configurado, settings.json se compara con los gates de factory.yaml', (t) => {
+  const sb = sandbox(t, {
+    config: {
+      repo: 'acme/widgets',
+      pipeline: {
+        steps: [
+          { name: 'implement', agent: 'implement' },
+          { name: 'gates', command: ['npm test'], on_fail: 'implement' },
+        ],
+      },
+    },
+    issues: {},
+  });
+  assert.equal(sb.run(['init']).code, 0);
+  const { permissions } = JSON.parse(lee(sb, '.claude/settings.json'));
+  assert.ok(permissions.allow.includes('Bash(npm test:*)'));
+  const r = sb.run(['init']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /Difieren/);
+});
+
+test('en un repo configurado, init sin --force rechaza las banderas de configuración', (t) => {
+  const sb = sandbox(t, { config: { repo: 'acme/widgets' }, issues: {} });
+  const r = sb.run(['init', '--repo', 'otro/repo']);
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /Ya existe factory\.yaml/);
-  assert.deepEqual(sb.ghWrites(), [], 'no toca GitHub sin escribir configuración');
+  assert.match(r.stderr, /Ya existe factory\.yaml.*--force/);
+  assert.deepEqual(sb.ghWrites(), []);
 });
 
 test('factory init --force sobrescribe configuración existente', (t) => {
-  const sb = sandbox(t, { config: { repo: 'viejo/repo' }, issues: {} });
+  const sb = sandbox(t, {
+    config: { repo: 'viejo/repo' },
+    issues: {},
+    files: { '.claude/agents/triage.md': 'MIO\n' },
+  });
   const r = sb.run([
     'init',
     '--force',
@@ -137,6 +204,7 @@ test('factory init --force sobrescribe configuración existente', (t) => {
   assert.equal(r.code, 0, r.stderr);
   const cfg = parse(lee(sb, 'factory.yaml'));
   assert.equal(cfg.repo, 'acme/widgets');
+  assert.equal(lee(sb, '.claude/agents/triage.md'), plantillaAgente('triage'));
 });
 
 test('factory init rechaza repo inválido', (t) => {

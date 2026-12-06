@@ -99,20 +99,23 @@ export async function runManual(config, number, { force = false } = {}) {
     'number,title,body,state,labels,comments',
   ]);
 
-  // Si ya está en progreso y no es --force, se rechaza.
   if (hasLabel(issue, config.labels.in_progress) && !force) {
     throw new Error(
       `el issue ${number} ya está en \`${config.labels.in_progress}\`. Usa \`--force\` para reiniciar.`,
     );
   }
 
-  // Bloqueo por PID (se adquiere antes del claim para serializar).
+  return executeIssue(config, issue, { force });
+}
+
+// Ciclo de un issue: lock, claim, rechazo si hay PR abierta sin force, pipeline y publicación o finalización.
+export async function executeIssue(config, issue, { force = false } = {}) {
+  const number = issue.number;
   acquireLock(config.workdir, number);
 
   try {
     claimIssue(config, number);
 
-    // Si ya hay una PR abierta de factory/issue-N y no es --force, se rechaza.
     const abierta = prAbierta(config, number);
     if (abierta && !force) {
       finalizar(config, number, { outcome: 'failed', log: `PR ya abierta: ${abierta.url}` });
@@ -135,7 +138,7 @@ export async function runManual(config, number, { force = false } = {}) {
 }
 
 // Valida ship.json y publica la PR (commit, push, gh pr create).
-export function publicarPR(config, issue, result, { force }) {
+function publicarPR(config, issue, result, { force }) {
   const number = issue.number;
   const shipPath = join(result.execDir, 'ship.json');
   if (!existsSync(shipPath)) {

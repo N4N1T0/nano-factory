@@ -79,8 +79,7 @@ const notFound = (msg) => fail(`gh: ${msg} (HTTP 404)`);
 
 if (is('issue', 'list')) {
   const label = flag('--label');
-  const json = flag('--json');
-  const fields = json ? json.split(',') : null;
+  const fields = flag('--json');
   const list = Object.entries(state.issues ?? {}).map(([n, issue]) => ({
     number: Number(n),
     ...issue,

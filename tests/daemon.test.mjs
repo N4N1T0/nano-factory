@@ -86,3 +86,42 @@ test('factory start sin PID previo: stop no falla', (t) => {
   assert.equal(r.code, 1, r.stderr);
   assert.match(r.stderr, /No hay PID de daemon guardado/);
 });
+
+test('el daemon rechaza un issue con PR abierta: factory-failed y comentario', async (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B', labels: [{ name: 'factory-ready' }] } },
+    files: FILES,
+    pulls: [
+      {
+        number: 3,
+        head: { ref: 'factory/issue-7' },
+        state: 'open',
+        url: 'https://github.com/acme/widgets/pull/3',
+      },
+    ],
+    config: {
+      ...BASE_CONFIG,
+      pipeline: { steps: [{ name: 'build', command: ['echo ok'] }] },
+    },
+  });
+
+  const r = sb.run(['start']);
+  const pid = pidDelDaemon(sb.repo);
+  try {
+    assert.equal(r.code, 0, r.stderr);
+    for (let i = 0; i < 100; i++) {
+      const names = (sb.ghState().issues[7].labels ?? []).map((l) => l.name);
+      if (names.includes('factory-failed')) break;
+      await new Promise((ok) => setTimeout(ok, 200));
+    }
+    const issue = sb.ghState().issues[7];
+    assert.deepEqual(
+      issue.labels.map((l) => l.name),
+      ['factory-failed'],
+    );
+    assert.match(issue.comments.at(-1).body, /ya tiene una PR abierta/);
+  } finally {
+    sb.run(['stop']);
+    await esperarFin(pid);
+  }
+});

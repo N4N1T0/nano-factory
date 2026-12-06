@@ -44,7 +44,7 @@ function parseArgs(argv) {
 
 function initMensaje(r) {
   const lineas = ['factory init listo. Quieres commitear:'];
-  lineas.push(`  - ${r.configFile}`);
+  if (r.configFile) lineas.push(`  - ${r.configFile}`);
   for (const a of r.creados) lineas.push(`  - ${a}`);
   for (const s of r.skills ?? []) lineas.push(`  - ${s}`);
   if (r.settingsCreado) lineas.push(`  - ${r.settingsRuta}`);
@@ -56,11 +56,16 @@ function initMensaje(r) {
       'Aviso: .gitattributes no corrige ficheros que ya tengan CRLF en el repo. Si los hay: git add --renormalize . (en un commit aparte).',
     );
   }
+  if (lineas.length === 1) lineas[0] = 'factory init listo. No hay ficheros nuevos que commitear.';
   if (r.sinVerificar)
     lineas.push(
       `Aviso: harness ${r.harness} sin verificar; su comportamiento no está probado. Revísalo antes de confiar en él.`,
     );
-  if (r.omitidos?.length)
+  if (r.difieren.length)
+    lineas.push(
+      `Difieren de la plantilla y no se han tocado (usa --force para regenerarlos): ${r.difieren.join(', ')}`,
+    );
+  if (r.omitidos.length)
     lineas.push(
       `Ya existían y no se han tocado (usa --force para sobrescribir): ${r.omitidos.join(', ')}`,
     );

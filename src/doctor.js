@@ -10,7 +10,7 @@ import {
   userExists,
 } from './github.js';
 import { harness as adapterFor, agentDir } from './harnesses/index.js';
-import { GITATTRIBUTES_CONTENIDO } from './init.js';
+import { GITATTRIBUTES_CONTENIDO, tieneReglaEol } from './init.js';
 import { resolveReviewers } from './pr.js';
 
 const GITATTRIBUTES_REGLA = GITATTRIBUTES_CONTENIDO.trim();
@@ -141,18 +141,6 @@ function run(checks, fn, onError) {
     const e = onError ? onError(err) : err.message;
     checks.push(typeof e === 'string' ? { status: 'fail', text: e } : e);
   }
-}
-
-// Busca una regla `* ... text=auto ... eol=lf` (la que escribe init) entre las líneas útiles.
-function tieneReglaEol(texto) {
-  return texto
-    .split(/\r?\n/)
-    .map((linea) => linea.trim())
-    .filter((linea) => linea && !linea.startsWith('#'))
-    .some((linea) => {
-      const [patron, ...atributos] = linea.split(/\s+/);
-      return patron === '*' && atributos.includes('text=auto') && atributos.includes('eol=lf');
-    });
 }
 
 function missingLabelNames(config) {

@@ -311,6 +311,47 @@ test('--skills DIR copia las skills a .claude/skills', (t) => {
   assert.equal(lee(sb, '.claude/skills/demo/SKILL.md'), 'skill demo\n');
 });
 
+test('factory init copia por defecto las skills del paquete con su aviso de licencia', (t) => {
+  const sb = sandbox(t, BASE);
+  const r = sb.run([
+    'init',
+    '--harness',
+    'claude',
+    '--repo',
+    'acme/widgets',
+    '--setup',
+    '',
+    '--gates',
+    '',
+  ]);
+  assert.equal(r.code, 0, r.stderr);
+  for (const skill of ['code-review', 'research', 'implement', 'tdd', 'pr']) {
+    assert.match(lee(sb, `.claude/skills/${skill}/SKILL.md`), /^---\nname: /m);
+  }
+  assert.match(lee(sb, '.claude/skills/tdd/tests.md'), /\S/);
+  assert.match(lee(sb, '.claude/skills/NOTICE.md'), /MIT License/);
+});
+
+test('el agente review pide la skill code-review y no lanza sub-agentes', (t) => {
+  const sb = sandbox(t, BASE);
+  const r = sb.run([
+    'init',
+    '--harness',
+    'claude',
+    '--repo',
+    'acme/widgets',
+    '--setup',
+    '',
+    '--gates',
+    '',
+  ]);
+  assert.equal(r.code, 0, r.stderr);
+  const review = lee(sb, '.claude/agents/review.md');
+  assert.match(review, /skill `code-review`/);
+  assert.match(review, /No tienes herramienta para lanzar agentes/);
+  assert.match(review, /origin\/<base>/);
+});
+
 const INIT_FLAGS = [
   'init',
   '--harness',

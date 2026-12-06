@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // CLI de nano-factory.
 
+import { limpiar } from '../src/cleanup.js';
 import { loadConfig } from '../src/config.js';
 import { runDaemon, startDaemon, stopDaemon } from '../src/daemon.js';
 import { dryRun } from '../src/dry.js';
@@ -14,6 +15,7 @@ const USAGE = `Uso:
   factory <número> [--force]
   factory <número> --dry-run
   factory labels [--dry-run]
+  factory cleanup [--dry-run]
   factory help`;
 
 const NOT_YET = new Set();
@@ -140,6 +142,24 @@ async function main(argv) {
     const config = loadConfig(cwd);
     labelsCommand(config, { dry: flags.has('dry-run') });
     return 0;
+  }
+
+  if (command === 'cleanup') {
+    const unknown = [...flags].filter((f) => f !== 'dry-run');
+    if (unknown.length || rest.length) {
+      console.error(
+        `Argumentos no válidos: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
+      );
+      return 1;
+    }
+    try {
+      // Manual: funciona aunque `cleanup.enabled` esté a false; usa las subopciones de factory.yaml.
+      limpiar(loadConfig(cwd), { cwd, dryRun: flags.has('dry-run') });
+      return 0;
+    } catch (err) {
+      console.error(process.env.FACTORY_DEBUG ? err.stack : err.message);
+      return 1;
+    }
   }
 
   if (command === 'init') {

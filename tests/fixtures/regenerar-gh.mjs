@@ -17,6 +17,7 @@ const COMANDOS = [
   'pr create',
   'pr edit',
   'pr view',
+  'pr list',
   'issue view',
   'issue list',
   'issue edit',

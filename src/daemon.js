@@ -14,6 +14,7 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { limpiar } from './cleanup.js';
 import { preflight, printChecks } from './doctor.js';
 import { gh, ghJson, labelActorCanWrite, listByLabel, listReady } from './github.js';
 import { ensureLabels } from './labels.js';
@@ -84,12 +85,26 @@ export async function runDaemon(config, { cwd = process.cwd() } = {}) {
   recuperarHuérfanos(config, cwd);
 
   let busy = false;
+  let ultimaLimpieza = null; // null: nunca; la primera vez que el daemon esté libre
 
   const tick = async () => {
     if (busy) return;
     busy = true;
     try {
       await procesarUno(config, cwd);
+      // Limpieza solo con el daemon libre, como mucho una vez por intervalo.
+      const toca =
+        config.cleanup.enabled &&
+        (ultimaLimpieza === null ||
+          Date.now() - ultimaLimpieza >= config.cleanup.interval_minutes * 60 * 1000);
+      if (toca) {
+        ultimaLimpieza = Date.now();
+        try {
+          limpiar(config, { cwd });
+        } catch (err) {
+          console.error(`[limpieza] falló: ${err.message}`);
+        }
+      }
     } finally {
       busy = false;
     }

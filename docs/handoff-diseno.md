@@ -28,7 +28,7 @@ A minimal npm package that is installed in a GitHub repository and runs in the b
 | Labels on start-up | The daemon calls `ensureLabels` on start-up. Label comparison is case-insensitive. |
 | Concurrency | v1 processes one issue at a time. There is no `concurrency` option. |
 | Artefacts | A step's artefact is always `<step>.json`. Step names must be unique (validated in config). No `artifact` field. |
-| Clean-up | On success the local worktree is deleted; the branch stays on the remote and the execution directory is kept. On failure the worktree is kept. |
+| Clean-up | On success the local worktree is deleted; the branch stays on the remote and the execution directory is kept. On failure the worktree is kept. Optional `cleanup:` block in `factory.yaml`, off by default (`enabled: false`), with three independent options: `worktrees`, `local_branches` and `remote_branches` (all true by default). It only touches `factory/issue-N` branches and worktrees whose PR was merged at least `after_hours` ago (24 by default), and never closed-without-merge PRs, failed worktrees or an issue whose lock is alive. The daemon runs it when it is idle, the first time and then at most every `interval_minutes` (60 by default). `factory cleanup` runs it once by hand, with or without `enabled`, and `--dry-run` only lists what it would remove. Local branches are removed with `git branch -D`: with squash merges `-d` refuses, because the branch is not an ancestor of the base. The branch is only removed after its PR merged; if a worktree still uses it, git refuses and the branch stays. Actions are logged to the daemon log and the command output, never as GitHub comments. Execution directories are not touched. |
 | .gitignore | `init` adds `.factory/*` and `!.factory/pr-template.md`. |
 | End of line (issue #39) | `init` writes `.gitattributes` with `* text=auto eol=lf`, so files are stored and checked out as LF even with `core.autocrlf=true`. It does not overwrite a different `.gitattributes` without `--force`. It does not renormalise files that already have CRLF in the index: `init` warns to run `git add --renormalize .` in a separate commit. `doctor` fails if the file is missing on the base branch or if it has no `* ... text=auto ... eol=lf` rule (for example a previous `*.png binary` file). The rule for `.bat`/`.cmd` (CRLF) is not decided yet. |
 | PR comments | Out of scope for v1. After `factory-review`, the human iterates by hand. |
@@ -224,6 +224,7 @@ Current `tools:` per agent: `triage`, `research` and `ship` have `Read, Glob, Gr
 | `factory <number> [--force]` | Runs the pipeline for one issue, without requiring the ready label. With `--force` it retries an issue in in-progress, deleting the previous branch and worktree. |
 | `factory <number> --dry-run` | Shows the plan, the template, the mentions and the ship block, and runs the preflight. Changes nothing. |
 | `factory labels [--dry-run]` | Creates the configured labels that do not exist. Does not modify existing ones. |
+| `factory cleanup [--dry-run]` | One pass of the clean-up described in §2: removes the worktrees and branches of issues whose PR merged at least `cleanup.after_hours` ago. Runs with or without `cleanup.enabled`. `--dry-run` only lists. |
 
 ## 9. Package structure
 
@@ -240,6 +241,7 @@ factory/
 │   ├── pipeline.js         (processIssue: worktree, step loop, on_fail, context, verdicts)
 │   ├── stream.js           (spawn with live output and a per-harness formatter)
 │   ├── daemon.js           (start-up: ensureLabels and recovery; runLoop with setInterval and busy flag)
+│   ├── cleanup.js          (limpiar: worktrees and branches of issues with a merged PR; used by the daemon and `factory cleanup`)
 │   ├── pr.js               (validateReviewers, resolveReviewers, prContext, openPr: commit, push, gh pr create)
 │   ├── doctor.js           (preflight and printChecks)
 │   ├── labels.js           (LABEL_SPECS and ensureLabels)

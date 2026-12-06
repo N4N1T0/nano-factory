@@ -87,6 +87,10 @@ test('factory start sin PID previo: stop no falla', (t) => {
   assert.match(r.stderr, /No hay PID de daemon guardado/);
 });
 
+function comentarios(sb) {
+  return (sb.ghState().issues[7].comments ?? []).map((c) => c.body);
+}
+
 test('el daemon rechaza un issue con PR abierta: factory-failed y comentario', async (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B', labels: [{ name: 'factory-ready' }] } },
@@ -110,7 +114,7 @@ test('el daemon rechaza un issue con PR abierta: factory-failed y comentario', a
   try {
     assert.equal(r.code, 0, r.stderr);
     for (let i = 0; i < 100; i++) {
-      if (sb.ghState().issues[7].comments?.length) break;
+      if (comentarios(sb).some((b) => /ya tiene una PR abierta/.test(b))) break;
       await new Promise((ok) => setTimeout(ok, 200));
     }
     const issue = sb.ghState().issues[7];
@@ -118,7 +122,7 @@ test('el daemon rechaza un issue con PR abierta: factory-failed y comentario', a
       issue.labels.map((l) => l.name),
       ['factory-failed'],
     );
-    assert.match(issue.comments.at(-1).body, /ya tiene una PR abierta/);
+    assert.ok(comentarios(sb).some((b) => /ya tiene una PR abierta/.test(b)));
   } finally {
     sb.run(['stop']);
     await esperarFin(pid);

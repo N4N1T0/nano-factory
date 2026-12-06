@@ -115,3 +115,11 @@ Use the issue templates for bugs, feature requests and tickets. Report security 
 - One issue at a time. PR comments are not processed: after `factory-review`, iterate by hand.
 
 Full list of risks and open work in sections 13 and 14 of the [design](docs/handoff-diseno.md).
+
+---
+
+<div align="center">
+  <p>Made with ❤️ by Adrian "Nano" Alvarez</p>
+  <p>⭐ Star this repo if you found it helpful!</p>
+  <p>☕ <a href="https://buymeacoffee.com/n4n1t0">Buy me a coffee</a></p>
+</div>

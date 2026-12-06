@@ -1,27 +1,9 @@
 // PR: resolución de menciones, bloque de contexto de entrega y apertura de la PR.
 
-import { spawnSync } from 'node:child_process';
+import { commitAll, git } from './git.js';
 import { gh, ghJson, ghTry, listDir, readBaseFile } from './github.js';
 
 const BOT = /@[A-Za-z0-9][A-Za-z0-9-]*\[bot\]/g;
-
-const GIT_ENV = {
-  GIT_AUTHOR_NAME: 'factory',
-  GIT_AUTHOR_EMAIL: 'factory@example.invalid',
-  GIT_COMMITTER_NAME: 'factory',
-  GIT_COMMITTER_EMAIL: 'factory@example.invalid',
-  GIT_CONFIG_NOSYSTEM: '1',
-};
-
-function git(args, { cwd = process.cwd() } = {}) {
-  const r = spawnSync('git', args, {
-    cwd,
-    env: { ...process.env, ...GIT_ENV },
-    encoding: 'utf8',
-  });
-  if (r.error) throw r.error;
-  return { code: r.status, stdout: r.stdout || '', stderr: r.stderr || '' };
-}
 
 export function branchFor(number) {
   return `factory/issue-${number}`;
@@ -110,11 +92,7 @@ export function openPr(config, issue, ship, { worktreeDir, force = false } = {})
   const [owner] = config.repo.split('/');
   const head = `${owner}:${branch}`;
 
-  const add = git(['add', '-A'], { cwd: worktreeDir });
-  if (add.code !== 0) throw new Error(`no se pudo hacer git add: ${add.stderr}`);
-
-  const commit = git(['commit', '-m', `factory: ${ship.title}`], { cwd: worktreeDir });
-  if (commit.code !== 0) throw new Error(`no se pudo hacer commit: ${commit.stderr}`);
+  commitAll(worktreeDir, ship.title);
 
   const pushArgs = force
     ? ['push', '--force-with-lease', 'origin', branch]

@@ -1,9 +1,9 @@
 // Ejecución manual de un issue: `factory <número> [--force]`.
 // Claim, bloqueo por PID, pipeline y finalización de labels.
 
-import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { removeWorktree } from './git.js';
 import { gh, ghJson } from './github.js';
 import { configuredLabels } from './labels.js';
 import { acquireLock, releaseLock } from './lock.js';
@@ -16,33 +16,6 @@ export function labelNames(config) {
 
 function hasLabel(issue, name) {
   return (issue.labels || []).some((l) => l.name.toLowerCase() === name.toLowerCase());
-}
-
-const GIT_ENV = {
-  GIT_AUTHOR_NAME: 'factory',
-  GIT_AUTHOR_EMAIL: 'factory@example.invalid',
-  GIT_COMMITTER_NAME: 'factory',
-  GIT_COMMITTER_EMAIL: 'factory@example.invalid',
-  GIT_CONFIG_NOSYSTEM: '1',
-};
-
-function git(args, { cwd = process.cwd() } = {}) {
-  const r = spawnSync('git', args, {
-    cwd,
-    env: { ...process.env, ...GIT_ENV },
-    encoding: 'utf8',
-  });
-  if (r.error) throw r.error;
-  return { code: r.status, stdout: r.stdout || '', stderr: r.stderr || '' };
-}
-
-function removeWorktree(dir) {
-  git(['worktree', 'remove', '--force', dir], { cwd: process.cwd() });
-  try {
-    rmSync(dir, { recursive: true, force: true });
-  } catch {
-    // mejor esfuerzo
-  }
 }
 
 // Claim: quita factory-ready y los resultados de ejecuciones anteriores, y añade factory-in-progress.

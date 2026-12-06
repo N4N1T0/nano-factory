@@ -8,19 +8,17 @@ import {
   closeSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   openSync,
   readdirSync,
   readFileSync,
-  rmSync,
   statSync,
   unlinkSync,
   writeFileSync,
   writeSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { binCommand } from './bin.js';
+import { createWorktree, git, removeWorktree, snapshotTree } from './git.js';
 import { harness } from './harnesses/index.js';
 import { branchFor, resolveReviewers } from './pr.js';
 import { spawnStream } from './stream.js';
@@ -32,24 +30,6 @@ export class PipelineError extends Error {
     this.log = log ?? '';
     this.keepWorktree = keepWorktree ?? true;
   }
-}
-
-const GIT_ENV = {
-  GIT_AUTHOR_NAME: 'factory',
-  GIT_AUTHOR_EMAIL: 'factory@example.invalid',
-  GIT_COMMITTER_NAME: 'factory',
-  GIT_COMMITTER_EMAIL: 'factory@example.invalid',
-  GIT_CONFIG_NOSYSTEM: '1',
-};
-
-function git(args, { cwd = process.cwd(), env = {} } = {}) {
-  const r = spawnSync('git', args, {
-    cwd,
-    env: { ...process.env, ...GIT_ENV, ...env },
-    encoding: 'utf8',
-  });
-  if (r.error) throw r.error;
-  return { code: r.status, stdout: r.stdout || '', stderr: r.stderr || '' };
 }
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: se buscan justo esos caracteres
@@ -172,18 +152,6 @@ function readArtefactOrLog(execDir, stepName) {
     return readFileSync(logFile, 'utf8');
   }
   return null;
-}
-
-// Índice temporal: captura también los no rastreados sin tocar el índice del worktree.
-function snapshotTree(wd) {
-  const dir = mkdtempSync(joinPath(tmpdir(), 'factory-index-'));
-  try {
-    const env = { GIT_INDEX_FILE: joinPath(dir, 'index') };
-    git(['add', '-A'], { cwd: wd, env });
-    return git(['write-tree'], { cwd: wd, env }).stdout.trim();
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 }
 
 function readScope(execDir) {
@@ -391,21 +359,7 @@ export async function processIssue(config, issue, { force } = {}) {
   };
 
   // 1. Worktree (limpiar si --force).
-  if (force) {
-    // git no permite borrar la rama mientras un worktree la esté usando, así que
-    // primero se quita el worktree y luego la rama.
-    git(['worktree', 'remove', '--force', wtd], { cwd: process.cwd() });
-    try {
-      rmSync(wtd, { recursive: true, force: true });
-    } catch {
-      // mejor esfuerzo
-    }
-    try {
-      git(['branch', '-D', branchFor(number)], { cwd: process.cwd() });
-    } catch {
-      // mejor esfuerzo (puede no existir)
-    }
-  }
+  if (force) removeWorktree(wtd, branchFor(number));
 
   const fetch = git(['fetch', 'origin', config.base]);
   if (fetch.code !== 0) {
@@ -414,7 +368,7 @@ export async function processIssue(config, issue, { force } = {}) {
     });
   }
 
-  const wt = git(['worktree', 'add', wtd, '-b', branchFor(number), `origin/${config.base}`]);
+  const wt = createWorktree(wtd, branchFor(number), `origin/${config.base}`);
   if (wt.code !== 0) {
     throw new PipelineError(`no se pudo crear el worktree para el issue ${number}`, {
       log: wt.stderr,
@@ -534,12 +488,7 @@ export async function processIssue(config, issue, { force } = {}) {
 
   // Todos los pasos pasaron.
   if (!steps.some((s) => s.pr)) {
-    git(['worktree', 'remove', '--force', wtd], { cwd: process.cwd() });
-    try {
-      rmSync(wtd, { recursive: true, force: true });
-    } catch {
-      // mejor esfuerzo
-    }
+    removeWorktree(wtd);
     return { outcome: 'review', worktreeDir: wtd, execDir, keepWorktree: false };
   }
   return { outcome: 'ship', worktreeDir: wtd, execDir, keepWorktree: false };

@@ -46,10 +46,10 @@ const HARNESS_POR_DEFECTO = 'claude';
 // Pasos por defecto. Los comandos de `setup` y `gates` se piden al usuario.
 export function defaultSteps(gatesCommands) {
   return [
-    { name: 'triage', agent: 'triage' },
+    { name: 'triage', agent: 'triage', needs_info: true },
     { name: 'research', agent: 'research' },
     { name: 'implement', agent: 'implement' },
-    { name: 'review', agent: 'review', on_fail: 'implement' },
+    { name: 'review', agent: 'review', on_fail: 'implement', read_only: true, scope: 'research' },
     ...(gatesCommands.length
       ? [{ name: 'gates', command: gatesCommands, on_fail: 'implement' }]
       : []),

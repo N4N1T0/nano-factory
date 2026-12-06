@@ -9,18 +9,21 @@ import {
   existsSync,
   mkdirSync,
   openSync,
-  readdirSync,
-  readFileSync,
-  statSync,
   unlinkSync,
   writeFileSync,
   writeSync,
 } from 'node:fs';
 import { resolve } from 'node:path';
+import {
+  aplicarAlcance,
+  escribirContexto,
+  leerArtefactoOLog,
+  leerVeredicto,
+} from './artefactos.js';
 import { binCommand } from './bin.js';
 import { createWorktree, git, removeWorktree, snapshotTree } from './git.js';
 import { harness } from './harnesses/index.js';
-import { branchFor, resolveReviewers } from './pr.js';
+import { branchFor, prContext, resolveReviewers } from './pr.js';
 import { spawnStream } from './stream.js';
 
 export class PipelineError extends Error {
@@ -65,132 +68,8 @@ export function execDirPath(workdir, number) {
   return resolve(workdir, 'executions', String(number), timestamp());
 }
 
-function writeContextFile(execDir, issue, earlierArtefacts, step, prBlock, base) {
-  const lines = [];
-  lines.push(`# Contexto del paso \`${step.name}\``);
-  lines.push('');
-  lines.push(`Directorio de artefactos: ${execDir}`);
-  lines.push('');
-  lines.push('## Repositorio');
-  lines.push(`- base: ${base}`);
-  lines.push(`- punto de referencia para el diff: origin/${base}`);
-  lines.push('');
-  lines.push(`## Issue #${issue.number}`);
-  lines.push(issue.title || '');
-  lines.push('');
-  lines.push(issue.body || '');
-  if (issue.comments?.length) {
-    lines.push('');
-    lines.push('## Comentarios');
-    for (const c of issue.comments) {
-      lines.push(`- ${c.body ?? ''}`);
-    }
-  }
-  if (earlierArtefacts.length) {
-    lines.push('');
-    lines.push('## Artefactos previos');
-    for (const a of earlierArtefacts) {
-      lines.push(`### ${a.name}`);
-      lines.push(a.content);
-    }
-  }
-  if (prBlock) {
-    lines.push('');
-    lines.push('## Entrega de la PR');
-    lines.push(`- issue: #${prBlock.issue}`);
-    lines.push(`- rama: ${prBlock.branch}`);
-    lines.push(`- base: ${prBlock.base}`);
-    lines.push(`- plantilla: ${prBlock.template}`);
-    lines.push(`- draft: ${prBlock.draft}`);
-    lines.push(`- menciones: ${prBlock.reviewers.join(', ') || '(ninguna)'}`);
-  }
-  writeFileSync(joinPath(execDir, 'context.md'), `${lines.join('\n')}\n`);
-}
-
 function joinPath(...parts) {
   return resolve(...parts);
-}
-
-// Los directorios (stream/ con el volcado crudo) no son artefactos y no entran en el contexto.
-function earlierArtefacts(execDir) {
-  const out = [];
-  if (!existsSync(execDir)) return out;
-  for (const name of readdirSync(execDir)) {
-    if (name === 'context.md') continue;
-    const p = joinPath(execDir, name);
-    if (!statSync(p).isFile()) continue;
-    const content = readFileSync(p, 'utf8');
-    out.push({ name, content });
-  }
-  return out;
-}
-
-function readVerdict(execDir, stepName) {
-  const file = joinPath(execDir, `${stepName}.json`);
-  if (!existsSync(file)) return null;
-  try {
-    const data = JSON.parse(readFileSync(file, 'utf8'));
-    if (data && typeof data.verdict === 'string') {
-      return typeof data.reason === 'string'
-        ? { verdict: data.verdict, reason: data.reason }
-        : { verdict: data.verdict };
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-// Lee el último artefacto (<paso>.json) o, si no existe, su registro de error (<paso>.log).
-function readArtefactOrLog(execDir, stepName) {
-  const jsonFile = joinPath(execDir, `${stepName}.json`);
-  if (existsSync(jsonFile)) {
-    return readFileSync(jsonFile, 'utf8');
-  }
-  const logFile = joinPath(execDir, `${stepName}.log`);
-  if (existsSync(logFile)) {
-    return readFileSync(logFile, 'utf8');
-  }
-  return null;
-}
-
-function readScope(execDir) {
-  try {
-    const { files } = JSON.parse(readFileSync(joinPath(execDir, 'research.json'), 'utf8'));
-    return Array.isArray(files) && files.length ? files : null;
-  } catch {
-    return null;
-  }
-}
-
-function normalizePath(p) {
-  return String(p).replace(/\\/g, '/').replace(/^\.\//, '');
-}
-
-function outOfScope(wd, baselineTree, files) {
-  const allowed = new Set(files.map(normalizePath));
-  const changed = git(
-    ['diff', '--name-only', '--ignore-cr-at-eol', baselineTree, snapshotTree(wd)],
-    { cwd: wd },
-  ).stdout;
-  return changed.split('\n').filter((f) => f && !allowed.has(f));
-}
-
-function checkScope(execDir, stepName, wd, baselineTree, prefix) {
-  const files = readScope(execDir);
-  if (!files) {
-    process.stdout.write(
-      `${prefix} aviso: research.json no trae "files"; no se comprueba el alcance del diff\n`,
-    );
-    return null;
-  }
-  const extra = outOfScope(wd, baselineTree, files);
-  if (!extra.length) return null;
-  const reason = `ficheros fuera del alcance: ${extra.join(', ')}`;
-  const file = joinPath(execDir, `${stepName}.json`);
-  const data = JSON.parse(readFileSync(file, 'utf8'));
-  writeFileSync(file, JSON.stringify({ ...data, verdict: 'fail', reason }));
-  return { verdict: 'fail', reason };
 }
 
 function runShellCommand(command, { cwd, env, timeoutMs }) {
@@ -320,10 +199,7 @@ async function runAgentStep(
     return { verdict: 'fail', log: `el agente salió con código ${r.code}\n${r.stderr || ''}` };
   }
 
-  // El paso review no debe modificar el worktree (es de solo lectura). Si cambió, falla.
-  // Los pasos implement y ship sí pueden escribir (implement deja código; ship escribe
-  // ship.json en el directorio de ejecución, no en el worktree).
-  if (step.name === 'review') {
+  if (step.read_only) {
     const statusAfter = git(['status', '--porcelain'], { cwd: wd }).stdout;
     if (statusAfter !== statusBefore) {
       return {
@@ -333,12 +209,13 @@ async function runAgentStep(
     }
   }
 
-  const verdict = readVerdict(execDir, step.name);
+  const verdict = leerVeredicto(execDir, step.name);
   if (verdict === null) {
     return { verdict: 'fail', log: `el paso "${step.name}" no escribió "${step.name}.json"` };
   }
-  if (step.name === 'review' && verdict.verdict === 'pass') {
-    return checkScope(execDir, step.name, wd, baselineTree, prefix) ?? verdict;
+  if (step.scope && verdict.verdict === 'pass') {
+    const alcance = { paso: step.name, desde: step.scope, dir: wd, baselineTree, prefix };
+    return aplicarAlcance(execDir, alcance) ?? verdict;
   }
   return verdict;
 }
@@ -407,18 +284,10 @@ export async function processIssue(config, issue, { force } = {}) {
   while (stepIndex < steps.length) {
     const step = steps[stepIndex];
 
-    const artefacts = earlierArtefacts(execDir);
     const prBlock = step.pr
-      ? {
-          issue: number,
-          branch: branchFor(number),
-          base: config.base,
-          template: config.pr.template,
-          draft: config.pr.draft,
-          reviewers: resolveReviewers(config, { base: config.base }).map((r) => r.mention),
-        }
+      ? prContext(config, issue, resolveReviewers(config, { base: config.base }))
       : null;
-    writeContextFile(execDir, issue, artefacts, step, prBlock, config.base);
+    escribirContexto(execDir, issue, step, config.base, prBlock);
 
     const prefix = `#${number} [${step.name}]`;
     process.stdout.write(`${prefix} inicio\n`);
@@ -445,7 +314,7 @@ export async function processIssue(config, issue, { force } = {}) {
     }
 
     if (result.verdict === 'needs_info') {
-      if (step.name === 'triage') {
+      if (step.needs_info) {
         return {
           outcome: 'needs_info',
           log: `el paso "${step.name}" solicitó más información (needs_info)${result.reason ? `: ${oneLine(result.reason)}` : ''}`,
@@ -456,10 +325,10 @@ export async function processIssue(config, issue, { force } = {}) {
       }
     }
 
-    // Fallo (o needs_info fuera de triage → se trata como fallo).
+    // Fallo (o needs_info en un paso sin `needs_info` → se trata como fallo).
     if (step.on_fail) {
       if (loopBacks >= maxIterations) {
-        const artefact = readArtefactOrLog(execDir, step.name);
+        const artefact = leerArtefactoOLog(execDir, step.name);
         return {
           outcome: 'failed',
           log: artefact

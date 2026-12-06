@@ -85,11 +85,15 @@ export function execDirPath(workdir, number) {
   return resolve(workdir, 'executions', String(number), timestamp());
 }
 
-function writeContextFile(execDir, issue, earlierArtefacts, step, prBlock) {
+function writeContextFile(execDir, issue, earlierArtefacts, step, prBlock, base) {
   const lines = [];
   lines.push(`# Contexto del paso \`${step.name}\``);
   lines.push('');
   lines.push(`Directorio de artefactos: ${execDir}`);
+  lines.push('');
+  lines.push('## Repositorio');
+  lines.push(`- base: ${base}`);
+  lines.push(`- punto de referencia para el diff: origin/${base}`);
   lines.push('');
   lines.push(`## Issue #${issue.number}`);
   lines.push(issue.title || '');
@@ -460,7 +464,7 @@ export async function processIssue(config, issue, { force } = {}) {
           reviewers: resolveReviewers(config, { base: config.base }).map((r) => r.mention),
         }
       : null;
-    writeContextFile(execDir, issue, artefacts, step, prBlock);
+    writeContextFile(execDir, issue, artefacts, step, prBlock, config.base);
 
     const prefix = `#${number} [${step.name}]`;
     process.stdout.write(`${prefix} inicio\n`);

@@ -1,11 +1,11 @@
 // Wizard `factory init`: deja un repo listo para `factory start`.
 // Pide harness, repo, comandos de setup, gates y, con `custom`, la plantilla de comando;
-// escribe factory.yaml, copia los agentes por defecto, genera los permisos de Claude,
+// escribe factory.yaml, copia los agentes y las skills por defecto, genera los permisos de Claude,
 // copia la plantilla de PR, actualiza .gitignore, escribe .gitattributes y crea los labels que faltan.
 // En un repo ya configurado no pregunta ni reescribe factory.yaml: solo crea lo que falta.
 
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, posix, resolve } from 'node:path';
+import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { stringify } from 'yaml';
@@ -18,7 +18,19 @@ import { ensureLabels } from './labels.js';
 const PKG_ROOT = join(dirname(dirname(fileURLToPath(import.meta.url))));
 const TEMPLATES_DIR = join(PKG_ROOT, 'templates');
 const AGENT_TEMPLATES = join(TEMPLATES_DIR, 'agents');
+const SKILL_TEMPLATES = join(TEMPLATES_DIR, 'skills');
 const PR_TEMPLATE = join(TEMPLATES_DIR, 'pr-template.md');
+
+// Rutas relativas (con /) de todos los ficheros de una carpeta, a cualquier profundidad.
+function archivosDe(dir, base = dir) {
+  const out = [];
+  for (const entrada of readdirSync(dir, { withFileTypes: true })) {
+    const abs = join(dir, entrada.name);
+    if (entrada.isDirectory()) out.push(...archivosDe(abs, base));
+    else out.push(relative(base, abs).split(sep).join(posix.sep));
+  }
+  return out;
+}
 
 const GITIGNORE_ADDITIONS = ['.factory/*', '!.factory/pr-template.md'];
 
@@ -291,8 +303,17 @@ export async function init(cwd, opts = {}) {
     !!adaptador.permissions &&
     escribirArchivo(cwd, adaptador.permissions, claudeSettings(gatesCommands), force, difieren);
 
-  // 4. Skills (opcional): cada entrada de la carpeta indicada va a la carpeta de skills del harness.
+  // 4. Skills por defecto en la carpeta de skills del harness (sin --force no se sobrescriben).
   const skills = [];
+  if (adaptador.dirs?.skills) {
+    for (const rel of archivosDe(SKILL_TEMPLATES)) {
+      const ruta = posix.join(adaptador.dirs.skills, rel);
+      const contenido = readFileSync(join(SKILL_TEMPLATES, rel), 'utf8');
+      if (escribirArchivo(cwd, ruta, contenido, force, difieren)) skills.push(ruta);
+    }
+  }
+
+  // 4b. Skills (opcional): cada entrada de la carpeta indicada va a la carpeta de skills del harness.
   if (opts.skillsDir) {
     const origen = resolve(cwd, opts.skillsDir);
     const destino = join(cwd, adaptador.dirs.skills);

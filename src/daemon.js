@@ -18,9 +18,8 @@ import { limpiar } from './cleanup.js';
 import { preflight, printChecks } from './doctor.js';
 import { gh, ghJson, labelActorCanWrite, listByLabel, listReady } from './github.js';
 import { ensureLabels } from './labels.js';
-import { acquireLock, lockFile, pidAlive, releaseLock } from './lock.js';
-import { processIssue } from './pipeline.js';
-import { claimIssue, commentIssue, finalizar, publicarPR } from './run.js';
+import { lockFile, pidAlive } from './lock.js';
+import { commentIssue, executeIssue } from './run.js';
 
 const PID_FILE = '.factory/factory.pid';
 const LOG_FILE = '.factory/factory.log';
@@ -150,7 +149,7 @@ function recuperarHuérfanos(config, _cwd) {
   }
 }
 
-// Procesa un issue con factory-ready: comprueba permiso, claim, pipeline, finaliza.
+// Procesa un issue con factory-ready: comprueba permiso y delega el ciclo en executeIssue.
 async function procesarUno(config, _cwd) {
   const ready = listReady(config);
   if (ready.length === 0) return;
@@ -177,31 +176,14 @@ async function procesarUno(config, _cwd) {
     return;
   }
 
-  // Claim: quita factory-ready, añade factory-in-progress.
-  claimIssue(config, number);
-
-  // Bloqueo por PID (se adquiere tras el claim para serializar).
-  acquireLock(config.workdir, number);
-
-  try {
-    const full = ghJson([
-      'issue',
-      'view',
-      String(number),
-      '-R',
-      config.repo,
-      '--json',
-      'number,title,body,state,labels,comments',
-    ]);
-    const result = await processIssue(config, full);
-
-    if (result.outcome === 'ship') {
-      await publicarPR(config, full, result, { force: false });
-      return;
-    }
-
-    finalizar(config, number, result);
-  } finally {
-    releaseLock(config.workdir, number);
-  }
+  const full = ghJson([
+    'issue',
+    'view',
+    String(number),
+    '-R',
+    config.repo,
+    '--json',
+    'number,title,body,state,labels,comments',
+  ]);
+  await executeIssue(config, full);
 }

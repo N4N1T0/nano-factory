@@ -1,9 +1,9 @@
 // Ejecución manual de un issue: `factory <número> [--force]`.
 // Claim, bloqueo por PID, pipeline y finalización de labels.
 
-import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { removeWorktree } from './git.js';
 import { gh, ghJson } from './github.js';
 import { configuredLabels } from './labels.js';
 import { acquireLock, releaseLock } from './lock.js';
@@ -16,33 +16,6 @@ export function labelNames(config) {
 
 function hasLabel(issue, name) {
   return (issue.labels || []).some((l) => l.name.toLowerCase() === name.toLowerCase());
-}
-
-const GIT_ENV = {
-  GIT_AUTHOR_NAME: 'factory',
-  GIT_AUTHOR_EMAIL: 'factory@example.invalid',
-  GIT_COMMITTER_NAME: 'factory',
-  GIT_COMMITTER_EMAIL: 'factory@example.invalid',
-  GIT_CONFIG_NOSYSTEM: '1',
-};
-
-function git(args, { cwd = process.cwd() } = {}) {
-  const r = spawnSync('git', args, {
-    cwd,
-    env: { ...process.env, ...GIT_ENV },
-    encoding: 'utf8',
-  });
-  if (r.error) throw r.error;
-  return { code: r.status, stdout: r.stdout || '', stderr: r.stderr || '' };
-}
-
-function removeWorktree(dir) {
-  git(['worktree', 'remove', '--force', dir], { cwd: process.cwd() });
-  try {
-    rmSync(dir, { recursive: true, force: true });
-  } catch {
-    // mejor esfuerzo
-  }
 }
 
 // Claim: quita factory-ready y los resultados de ejecuciones anteriores, y añade factory-in-progress.
@@ -126,20 +99,23 @@ export async function runManual(config, number, { force = false } = {}) {
     'number,title,body,state,labels,comments',
   ]);
 
-  // Si ya está en progreso y no es --force, se rechaza.
   if (hasLabel(issue, config.labels.in_progress) && !force) {
     throw new Error(
       `el issue ${number} ya está en \`${config.labels.in_progress}\`. Usa \`--force\` para reiniciar.`,
     );
   }
 
-  // Bloqueo por PID (se adquiere antes del claim para serializar).
+  return executeIssue(config, issue, { force });
+}
+
+// Ciclo de un issue: lock, claim, rechazo si hay PR abierta sin force, pipeline y publicación o finalización.
+export async function executeIssue(config, issue, { force = false } = {}) {
+  const number = issue.number;
   acquireLock(config.workdir, number);
 
   try {
     claimIssue(config, number);
 
-    // Si ya hay una PR abierta de factory/issue-N y no es --force, se rechaza.
     const abierta = prAbierta(config, number);
     if (abierta && !force) {
       finalizar(config, number, { outcome: 'failed', log: `PR ya abierta: ${abierta.url}` });
@@ -162,7 +138,7 @@ export async function runManual(config, number, { force = false } = {}) {
 }
 
 // Valida ship.json y publica la PR (commit, push, gh pr create).
-export function publicarPR(config, issue, result, { force }) {
+function publicarPR(config, issue, result, { force }) {
   const number = issue.number;
   const shipPath = join(result.execDir, 'ship.json');
   if (!existsSync(shipPath)) {

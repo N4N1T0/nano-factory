@@ -17,7 +17,7 @@ Work is split into tickets under [#1](https://github.com/N4N1T0/nano-factory/iss
 
 - **Minimal.** Node >= 20, ESM, `yaml` as the only runtime dependency. Dev tooling (Biome, simple-git-hooks, lint-staged) lives in `devDependencies`. Ask in an issue before adding another of either.
 - **GitHub only via the `gh` CLI.** No SDK and no token handling of our own.
-- **State only in GitHub labels.** Nothing on disk beyond `.factory/`.
+- **State only in GitHub labels.** Nothing on disk beyond `.factory/` and the daemon index in `~/.factory/daemons/`.
 - **Ship:** the agent drafts the PR; commit, push and `gh pr create` are code ([ADR 0001](docs/adr/0001-ship-redacta-codigo-publica.md)).
 - **Design decisions in §2 are closed.** To reopen one, open an issue explaining why. If your change alters a design decision, update the handoff in the same PR.
 - **Label and agent names** do not change without the maintainer's agreement.

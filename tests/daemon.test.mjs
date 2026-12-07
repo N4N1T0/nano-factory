@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   AGENT_FILES,
   BASE_CONFIG,
+  BIN,
   esperarFin,
   GITATTRIBUTES,
   pidDelDaemon,
@@ -111,6 +113,82 @@ test('factory stop without a previous PID fails', (t) => {
   const r = sb.run(['stop']);
   assert.equal(r.code, 1, r.stderr);
   assert.match(r.stderr, /No saved daemon PID/);
+});
+
+test('factory list shows a started daemon from any folder and forgets it after stop', async (t) => {
+  const sb = sandbox(t, {
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: { steps: [{ name: 'build', command: ['echo ok'] }] },
+    },
+  });
+  const listFrom = (cwd) =>
+    spawnSync(process.execPath, [BIN, 'list'], { cwd, env: sb.env, encoding: 'utf8' });
+
+  const r = sb.run(['start']);
+  const pid = pidDelDaemon(sb.repo);
+  try {
+    assert.equal(r.code, 0, r.stderr);
+    assert.ok(existsSync(join(sb.env.FACTORY_HOME, 'daemons', `${pid}.json`)));
+
+    const l = listFrom(sb.dir);
+    assert.equal(l.status, 0, l.stderr);
+    assert.match(l.stdout, /PID\s+REPO\s+UPTIME\s+PATH/);
+    assert.match(l.stdout, new RegExp(`${pid}\\s+acme/widgets\\s+0m\\s+.*repo`));
+
+    sb.run(['stop']);
+    assert.ok(!existsSync(join(sb.env.FACTORY_HOME, 'daemons', `${pid}.json`)));
+    assert.match(listFrom(sb.dir).stdout, /No daemons running\./);
+  } finally {
+    sb.run(['stop']);
+    await esperarFin(pid);
+  }
+});
+
+test('factory list drops the entries of dead daemons', (t) => {
+  const sb = sandbox(t, { files: FILES });
+  const dir = join(sb.env.FACTORY_HOME, 'daemons');
+  mkdirSync(dir, { recursive: true });
+  const dead = join(dir, '999999999.json');
+  writeFileSync(
+    dead,
+    JSON.stringify({ pid: 999999999, repo: 'acme/gone', cwd: '/x', startedAt: '2026-01-01' }),
+  );
+  writeFileSync(join(dir, 'broken.json'), '{');
+
+  const r = sb.run(['list']);
+
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /No daemons running\./);
+  assert.deepEqual(readdirSync(dir), []);
+});
+
+test('a second factory start in the same clone is refused while the daemon lives', async (t) => {
+  const sb = sandbox(t, {
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: { steps: [{ name: 'build', command: ['echo ok'] }] },
+    },
+  });
+
+  const r1 = sb.run(['start']);
+  const pid = pidDelDaemon(sb.repo);
+  try {
+    assert.equal(r1.code, 0, r1.stderr);
+    const r2 = sb.run(['start']);
+    assert.equal(r2.code, 1);
+    assert.match(
+      r2.stderr,
+      new RegExp(`Daemon already running \\(PID ${pid}\\)\\. Stop it with: factory stop`),
+    );
+    assert.equal(pidDelDaemon(sb.repo), pid);
+    assert.deepEqual(readdirSync(join(sb.env.FACTORY_HOME, 'daemons')), [`${pid}.json`]);
+  } finally {
+    sb.run(['stop']);
+    await esperarFin(pid);
+  }
 });
 
 function comentarios(sb) {

@@ -20,7 +20,7 @@ If you change a design decision, update the handoff in the same change.
 
 - **Minimal:** Node >= 20, ESM (`type: module`), `yaml` as the only runtime dependency; dev tooling (Biome, simple-git-hooks, lint-staged) in `devDependencies`. Ask before adding another of either.
 - **GitHub only via the `gh` CLI.** No SDK and no token handling of our own.
-- **State only in GitHub labels.** No database and no state files beyond `.factory/` (PID, log, locks, worktrees, execution artifacts).
+- **State only in GitHub labels.** No database and no state files beyond `.factory/` (PID, log, locks, worktrees, execution artifacts) and the daemon index in `~/.factory/daemons/`.
 - **Ship:** the agent only drafts the PR; commit, push and `gh pr create` are code. The user's decision. No review workflow in GitHub Actions.
 - **Label and agent names:** ask the user before changing them.
 - **Harnesses:** one adapter per CLI in `src/harnesses/` with `supports`, `dirs`, `permissions`, `command()` and `formatLine()`. Only `claude` counts as supported; mark `codex` and `custom` as unverified until tested.

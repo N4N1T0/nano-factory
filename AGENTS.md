@@ -33,3 +33,17 @@ If you change a design decision, update the handoff in the same change.
 External CLI flags (`claude --agent`, `--verbose`, `--output-format stream-json`, `codex exec` with stdin, `tools:` in frontmatter) are unconfirmed: check them with `--help` on the installed version before relying on them.
 
 A change is done when `factory <number> --dry-run` passes against a test repo and, if it touches the pipeline, a real issue goes through the cycle to `factory-review` or the expected failure.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues for `N4N1T0/nano-factory`, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`); separate from the daemon's `factory-*` labels. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.

@@ -35,11 +35,12 @@ A minimal npm package that is installed in a GitHub repository and runs in the b
 | Platforms | Windows, macOS and Linux. Agents are launched with `spawn` without a shell (exception: `custom`, whose template runs through the shell): `command()` returns `{ cmd, args }` and Node reads the prompt (argument or stdin). `command` steps and `setup` use the system shell. |
 | External binaries | `gh`, `claude`, etc. are looked up on the `PATH`. `FACTORY_<NAME>_BIN` overrides one; if it points to a `.js`/`.mjs`/`.cjs` script it is run with Node. This is how the tests inject their fakes on every platform. |
 | Timeout | `pipeline.step_timeout_minutes` (30 by default), overridable per step with `timeout_minutes`. When it runs out the process is killed and the step counts as `fail`. |
-| Failure without on_fail | A step that fails without `on_fail` (or without `<step>.json`) ends in `factory-failed`. `needs_info` is only valid in triage; in any other step it counts as `fail`. |
+| Failure without on_fail | A step that fails without `on_fail` (or without `<step>.json`) ends in `factory-failed`. `needs_info` is only valid in a step with `needs_info: true` (triage by default); in any other step it counts as `fail`. |
 | PR already open | The claim rejects, with a comment, an issue that already has an open PR from `factory/issue-N`. With `--force`, the code runs `push --force-with-lease` and updates that PR instead of opening another. |
 | Fresh base | `git fetch origin <base>` before creating each worktree. |
-| Review does not edit | Agent with read-only `tools:` (verified in §7.1) and, after the step, the pipeline compares `git status`: if it changed, the step fails. |
-| Diff scope (issue #39) | `research` writes `files` in `research.json`: the repo-relative paths the issue may touch. After the `review` agent passes, the pipeline compares the diff with that list in code: if it touches a file outside it, `review` fails as if the agent had written `fail` (back through `on_fail`, counts towards `max_iterations`), `review.json` is rewritten with `verdict: fail` and a `reason` naming the files, and the log line shows them. The diff is taken against the worktree state after `setup`, so files left by `setup` (a lockfile from `npm ci`) do not count; untracked files do, and CR-only changes are ignored. Without `files` (missing or empty) the step passes with a warning in the log. The review prompt also mentions the scope: the prompt explains, the code decides. |
+| Review does not edit | Agent with read-only `tools:` (verified in §7.1) and, for a step with `read_only: true` (review by default), the pipeline compares `git status` after the step: if it changed, the step fails. |
+| Step properties (issue #62) | The engine does not know step names. `read_only: true` (the step may not change the worktree), `scope: <earlier step>` (the diff must stay within `files` of that step's `<step>.json`) and `needs_info: true` (the step may end the flow with `needs_info`) are step properties in `factory.yaml`, valid in `agent` steps. `factory init` and the default steps set them on `review` and `triage`; a config that names a step `review` without them gets none of those checks. |
+| Diff scope (issue #39) | `research` writes `files` in `research.json`: the repo-relative paths the issue may touch. After a step with `scope: <step>` (review, scoped to research, by default) passes, the pipeline compares the diff with that list in code: if it touches a file outside it, `review` fails as if the agent had written `fail` (back through `on_fail`, counts towards `max_iterations`), `review.json` is rewritten with `verdict: fail` and a `reason` naming the files, and the log line shows them. The diff is taken against the worktree state after `setup`, so files left by `setup` (a lockfile from `npm ci`) do not count; untracked files do, and CR-only changes are ignored. Without `files` (missing or empty) the step passes with a warning in the log. The review prompt also mentions the scope: the prompt explains, the code decides. |
 | Who marks ready | Before the claim, the daemon checks that the actor of the latest `labeled` event for `factory-ready` has write permission. If not, it removes the label and comments. |
 | PR mentions | Configurable in `pr.reviewers`: an explicit list, `auto` (detects bots in `.github/workflows`) or `none`. Validated against the `@user` format. |
 | No GitHub Actions review | The user does not want a review workflow in Actions. Review is done by the agent's `review` step and, optionally, by a bot mentioned in the PR. |
@@ -117,6 +118,7 @@ pipeline:
   steps:
     - name: triage
       agent: triage
+      needs_info: true
     - name: research
       agent: research
     - name: implement
@@ -124,6 +126,8 @@ pipeline:
     - name: review
       agent: review
       on_fail: implement
+      read_only: true
+      scope: research
     - name: gates
       command: ["npm test", "npm run lint"]
       on_fail: implement
@@ -234,6 +238,7 @@ factory/
 ├── bin/factory.js          (CLI: command switch)
 ├── src/
 │   ├── config.js           (loads factory.yaml, DEFAULT_STEPS, DEFAULT_LABELS, validation)
+│   ├── artefactos.js       (§5 contract: escribirContexto, leerVeredicto, leerArtefactoOLog, leerShip, aplicarAlcance)
 │   ├── git.js              (git(), createWorktree, removeWorktree, snapshotTree, commitAll; fixed factory identity)
 │   ├── github.js           (gh wrapper: gh(), getIssue() with comments, listReady(), labelActorCanWrite())
 │   ├── lock.js             (per-issue lock with PID and orphaned-lock detection)

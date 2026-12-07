@@ -1,8 +1,4 @@
-// Ejecución manual de un issue: `factory <número> [--force]`.
-// Claim, bloqueo por PID, pipeline y finalización de labels.
-
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { leerShip } from './artefactos.js';
 import { removeWorktree } from './git.js';
 import { gh, ghJson } from './github.js';
 import { configuredLabels } from './labels.js';
@@ -140,11 +136,11 @@ export async function executeIssue(config, issue, { force = false } = {}) {
 // Valida ship.json y publica la PR (commit, push, gh pr create).
 function publicarPR(config, issue, result, { force }) {
   const number = issue.number;
-  const shipPath = join(result.execDir, 'ship.json');
-  if (!existsSync(shipPath)) {
+  const leido = leerShip(result.execDir);
+  if (leido.ausente) {
     finalizar(config, number, {
       outcome: 'failed',
-      log: `el paso ship no escribió ${join(result.execDir, 'ship.json')}`,
+      log: `el paso ship no escribió ${leido.ausente}`,
     });
     commentIssue(
       config,
@@ -153,18 +149,15 @@ function publicarPR(config, issue, result, { force }) {
     );
     return { result: { outcome: 'failed' }, issue };
   }
-
-  let ship;
-  try {
-    ship = JSON.parse(readFileSync(shipPath, 'utf8'));
-  } catch (err) {
+  if (leido.invalido) {
     finalizar(config, number, {
       outcome: 'failed',
-      log: `ship.json no es JSON válido: ${err.message}`,
+      log: `ship.json no es JSON válido: ${leido.invalido}`,
     });
-    commentIssue(config, number, `ship.json no es JSON válido: ${err.message}`);
+    commentIssue(config, number, `ship.json no es JSON válido: ${leido.invalido}`);
     return { result: { outcome: 'failed' }, issue };
   }
+  const { ship } = leido;
 
   const reviewers = resolveReviewers(config, { base: config.base }).map((r) => r.mention);
   const problemas = validateShip(ship, { number, reviewers });

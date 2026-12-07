@@ -354,7 +354,7 @@ test('paso agent con veredicto pass avanza y termina en factory-review', (t) => 
     config: {
       ...BASE_CONFIG,
       pipeline: {
-        steps: [{ name: 'triage', agent: 'triage' }],
+        steps: [{ name: 'triage', agent: 'triage', needs_info: true }],
       },
     },
     claude: { triage: { verdict: 'pass' } },
@@ -372,7 +372,7 @@ test('paso agent con veredicto fail termina en factory-failed', (t) => {
     config: {
       ...BASE_CONFIG,
       pipeline: {
-        steps: [{ name: 'triage', agent: 'triage' }],
+        steps: [{ name: 'triage', agent: 'triage', needs_info: true }],
       },
     },
     claude: { triage: { verdict: 'fail' } },
@@ -390,7 +390,7 @@ test('paso agent triage con needs_info deja factory-needs-info y comentario', (t
     config: {
       ...BASE_CONFIG,
       pipeline: {
-        steps: [{ name: 'triage', agent: 'triage' }],
+        steps: [{ name: 'triage', agent: 'triage', needs_info: true }],
       },
     },
     claude: { triage: { verdict: 'needs_info' } },
@@ -411,7 +411,7 @@ test('paso agent sin .json cuenta como fallo', (t) => {
     config: {
       ...BASE_CONFIG,
       pipeline: {
-        steps: [{ name: 'triage', agent: 'triage' }],
+        steps: [{ name: 'triage', agent: 'triage', needs_info: true }],
       },
     },
     claude: { triage: { missing: true } },
@@ -430,7 +430,7 @@ test('paso agent con timeout se mata y falla', (t) => {
       ...BASE_CONFIG,
       pipeline: {
         step_timeout_minutes: 0.01,
-        steps: [{ name: 'triage', agent: 'triage' }],
+        steps: [{ name: 'triage', agent: 'triage', needs_info: true }],
       },
     },
     claude: { triage: { hang: true } },
@@ -448,7 +448,7 @@ test('salida de agente se muestra con prefijo #N [paso]', (t) => {
     config: {
       ...BASE_CONFIG,
       pipeline: {
-        steps: [{ name: 'triage', agent: 'triage' }],
+        steps: [{ name: 'triage', agent: 'triage', needs_info: true }],
       },
     },
     claude: { triage: { verdict: 'pass', text: 'listo' } },
@@ -467,7 +467,7 @@ test('A6: un evento stream-json de 300 KB llega completo en una sola línea', (t
     config: {
       ...BASE_CONFIG,
       pipeline: {
-        steps: [{ name: 'triage', agent: 'triage' }],
+        steps: [{ name: 'triage', agent: 'triage', needs_info: true }],
       },
     },
     claude: { triage: { verdict: 'pass', text } },
@@ -487,7 +487,7 @@ test('A7/A9: solo se muestra el texto del asistente, una vez; eventos no listado
     config: {
       ...BASE_CONFIG,
       pipeline: {
-        steps: [{ name: 'triage', agent: 'triage' }],
+        steps: [{ name: 'triage', agent: 'triage', needs_info: true }],
       },
     },
     claude: {
@@ -520,7 +520,7 @@ test('A8: un result con subtype distinto de success se muestra con su subtype', 
     config: {
       ...BASE_CONFIG,
       pipeline: {
-        steps: [{ name: 'triage', agent: 'triage' }],
+        steps: [{ name: 'triage', agent: 'triage', needs_info: true }],
       },
     },
     claude: {
@@ -581,7 +581,7 @@ test('A3: el resumen de un agente muestra reason de <paso>.json o el motivo del 
         max_iterations: 1,
         steps: [
           { name: 'implement', agent: 'implement' },
-          { name: 'review', agent: 'review', on_fail: 'implement' },
+          { name: 'review', agent: 'review', read_only: true, on_fail: 'implement' },
         ],
       },
     },
@@ -615,9 +615,9 @@ test('A1: el log de un run de tres pasos con ruido es corto y sin JSON crudo', (
       ...BASE_CONFIG,
       pipeline: {
         steps: [
-          { name: 'triage', agent: 'triage' },
+          { name: 'triage', agent: 'triage', needs_info: true },
           { name: 'implement', agent: 'implement' },
-          { name: 'review', agent: 'review' },
+          { name: 'review', agent: 'review', read_only: true },
         ],
       },
     },
@@ -644,7 +644,6 @@ test('A1: el log de un run de tres pasos con ruido es corto y sin JSON crudo', (
     '#7 [implement] pass',
     '#7 [review] inicio',
     '#7 [review]   El diff cumple el plan.',
-    '#7 [review] aviso: research.json no trae "files"; no se comprueba el alcance del diff',
     '#7 [review] pass',
   ]);
 });
@@ -679,7 +678,7 @@ test('si no se puede crear stream/, el paso agent sigue sin volcado', (t) => {
               `node -e "require('fs').writeFileSync(require('path').join(process.env.FACTORY_RUN_DIR, 'stream'), 'x')"`,
             ],
           },
-          { name: 'triage', agent: 'triage' },
+          { name: 'triage', agent: 'triage', needs_info: true },
         ],
       },
     },
@@ -721,7 +720,7 @@ test('A4: el stream completo del agente se guarda sin modificar en stream/<paso>
     config: {
       ...BASE_CONFIG,
       pipeline: {
-        steps: [{ name: 'triage', agent: 'triage' }],
+        steps: [{ name: 'triage', agent: 'triage', needs_info: true }],
       },
     },
     claude: {
@@ -755,7 +754,7 @@ test('A5: el stream de un paso no entra en el context.md del siguiente', (t) => 
       ...BASE_CONFIG,
       pipeline: {
         steps: [
-          { name: 'triage', agent: 'triage' },
+          { name: 'triage', agent: 'triage', needs_info: true },
           { name: 'implement', agent: 'implement' },
         ],
       },
@@ -783,7 +782,7 @@ test('se pasa --permission-prompts none a claude', (t) => {
     config: {
       ...BASE_CONFIG,
       pipeline: {
-        steps: [{ name: 'triage', agent: 'triage' }],
+        steps: [{ name: 'triage', agent: 'triage', needs_info: true }],
       },
     },
     claude: { triage: { verdict: 'pass' } },
@@ -806,7 +805,7 @@ test('el allow de .claude/settings.json del worktree se pasa a claude con --allo
     config: {
       ...BASE_CONFIG,
       pipeline: {
-        steps: [{ name: 'triage', agent: 'triage' }],
+        steps: [{ name: 'triage', agent: 'triage', needs_info: true }],
       },
     },
     claude: { triage: { verdict: 'pass' } },
@@ -826,7 +825,7 @@ test('se exportan las variables FACTORY_* al agente', (t) => {
     config: {
       ...BASE_CONFIG,
       pipeline: {
-        steps: [{ name: 'triage', agent: 'triage' }],
+        steps: [{ name: 'triage', agent: 'triage', needs_info: true }],
       },
     },
     claude: { triage: { verdict: 'pass' } },
@@ -848,7 +847,7 @@ test('se escribe context.md antes de cada paso agent con datos del issue', (t) =
     config: {
       ...BASE_CONFIG,
       pipeline: {
-        steps: [{ name: 'triage', agent: 'triage' }],
+        steps: [{ name: 'triage', agent: 'triage', needs_info: true }],
       },
     },
     claude: { triage: { verdict: 'pass' } },
@@ -902,7 +901,7 @@ test('review que modifica el worktree falla aunque su veredicto sea pass', (t) =
       pipeline: {
         steps: [
           { name: 'implement', agent: 'implement' },
-          { name: 'review', agent: 'review' },
+          { name: 'review', agent: 'review', read_only: true },
         ],
       },
     },
@@ -923,7 +922,7 @@ test('review que modifica el worktree falla aunque su veredicto sea pass', (t) =
 const SCOPE_STEPS = [
   { name: 'research', agent: 'research' },
   { name: 'implement', agent: 'implement' },
-  { name: 'review', agent: 'review', on_fail: 'implement' },
+  { name: 'review', agent: 'review', read_only: true, scope: 'research', on_fail: 'implement' },
 ];
 
 test('alcance: un fichero fuera de research.json files hace fallar review y vuelve a implement', (t) => {
@@ -998,7 +997,7 @@ test('agotar max_iterations incluye el último review.json en el comentario', (t
         max_iterations: 1,
         steps: [
           { name: 'implement', agent: 'implement' },
-          { name: 'review', agent: 'review', on_fail: 'implement' },
+          { name: 'review', agent: 'review', read_only: true, on_fail: 'implement' },
         ],
       },
     },
@@ -1027,7 +1026,7 @@ test('convergencia: review falla una vez, implement corrige y el pipeline sigue'
         max_iterations: 2,
         steps: [
           { name: 'implement', agent: 'implement' },
-          { name: 'review', agent: 'review', on_fail: 'implement' },
+          { name: 'review', agent: 'review', read_only: true, on_fail: 'implement' },
         ],
       },
     },
@@ -1052,7 +1051,7 @@ test('ship: commit, push, gh pr create, issue pasa a factory-review y se borra e
       pipeline: {
         steps: [
           { name: 'implement', agent: 'implement' },
-          { name: 'review', agent: 'review' },
+          { name: 'review', agent: 'review', read_only: true },
           { name: 'ship', agent: 'ship', pr: true },
         ],
       },
@@ -1102,7 +1101,7 @@ test('el paso ship recibe en context.md el bloque de entrega con las menciones',
       pipeline: {
         steps: [
           { name: 'implement', agent: 'implement' },
-          { name: 'review', agent: 'review' },
+          { name: 'review', agent: 'review', read_only: true },
           { name: 'ship', agent: 'ship', pr: true },
         ],
       },
@@ -1146,7 +1145,7 @@ test('ship.json sin title termina en factory-failed', (t) => {
       pipeline: {
         steps: [
           { name: 'implement', agent: 'implement' },
-          { name: 'review', agent: 'review' },
+          { name: 'review', agent: 'review', read_only: true },
           { name: 'ship', agent: 'ship', pr: true },
         ],
       },
@@ -1176,7 +1175,7 @@ test('ship.json sin body termina en factory-failed', (t) => {
       pipeline: {
         steps: [
           { name: 'implement', agent: 'implement' },
-          { name: 'review', agent: 'review' },
+          { name: 'review', agent: 'review', read_only: true },
           { name: 'ship', agent: 'ship', pr: true },
         ],
       },
@@ -1206,7 +1205,7 @@ test('ship.json sin Closes #N termina en factory-failed', (t) => {
       pipeline: {
         steps: [
           { name: 'implement', agent: 'implement' },
-          { name: 'review', agent: 'review' },
+          { name: 'review', agent: 'review', read_only: true },
           { name: 'ship', agent: 'ship', pr: true },
         ],
       },
@@ -1236,7 +1235,7 @@ test('ship.json sin mención configurada termina en factory-failed', (t) => {
       pipeline: {
         steps: [
           { name: 'implement', agent: 'implement' },
-          { name: 'review', agent: 'review' },
+          { name: 'review', agent: 'review', read_only: true },
           { name: 'ship', agent: 'ship', pr: true },
         ],
       },
@@ -1275,7 +1274,7 @@ test('PR ya abierta sin --force se rechaza con comentario y factory-failed', (t)
       pipeline: {
         steps: [
           { name: 'implement', agent: 'implement' },
-          { name: 'review', agent: 'review' },
+          { name: 'review', agent: 'review', read_only: true },
           { name: 'ship', agent: 'ship', pr: true },
         ],
       },
@@ -1316,7 +1315,7 @@ test('con --force y PR abierta: push --force-with-lease y pr edit, sin crear otr
       pipeline: {
         steps: [
           { name: 'implement', agent: 'implement' },
-          { name: 'review', agent: 'review' },
+          { name: 'review', agent: 'review', read_only: true },
           { name: 'ship', agent: 'ship', pr: true },
         ],
       },
@@ -1348,4 +1347,41 @@ test('con --force y PR abierta: push --force-with-lease y pr edit, sin crear otr
   assert.ok(p);
   assert.equal(p.title, 'Nuevo título');
   assert.match(p.body, /Closes #7/);
+});
+
+test('read_only y needs_info valen con cualquier nombre de paso', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        steps: [
+          { name: 'preguntas', agent: 'triage', needs_info: true },
+          { name: 'auditoria', agent: 'review', read_only: true },
+        ],
+      },
+    },
+    claude: { triage: { verdict: 'needs_info', artifact: 'preguntas' } },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-needs-info']);
+});
+
+test('sin read_only, un paso llamado review puede modificar el worktree', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: { steps: [{ name: 'review', agent: 'review' }] },
+    },
+    claude: { review: { verdict: 'pass', edit: { 'fichero.txt': 'contenido' } } },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
 });

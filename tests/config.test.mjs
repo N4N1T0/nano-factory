@@ -122,3 +122,22 @@ test('config válida: menciones entre comillas, auto y none', (t) => {
     assert.equal(r.code, 0, r.stderr);
   }
 });
+
+test('config inválida: scope debe apuntar a un paso anterior y read_only ser booleano', (t) => {
+  const sb = sandbox(t, {
+    config: {
+      repo: 'acme/widgets',
+      pipeline: {
+        steps: [
+          { name: 'a', agent: 'a', scope: 'b' },
+          { name: 'b', agent: 'b', read_only: 'si' },
+        ],
+      },
+    },
+    issues: ISSUE,
+  });
+  const r = sb.run(['1', '--dry-run']);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /`scope` debe apuntar a un paso anterior/);
+  assert.match(r.stderr, /`read_only` debe ser true o false/);
+});

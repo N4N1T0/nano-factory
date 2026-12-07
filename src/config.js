@@ -18,10 +18,10 @@ export const DEFAULT_LABELS = {
 };
 
 export const DEFAULT_STEPS = [
-  { name: 'triage', agent: 'triage' },
+  { name: 'triage', agent: 'triage', needs_info: true },
   { name: 'research', agent: 'research' },
   { name: 'implement', agent: 'implement' },
-  { name: 'review', agent: 'review', on_fail: 'implement' },
+  { name: 'review', agent: 'review', on_fail: 'implement', read_only: true, scope: 'research' },
   { name: 'gates', command: ['npm test'], on_fail: 'implement' },
   { name: 'ship', agent: 'ship', pr: true },
 ];
@@ -59,7 +59,17 @@ const TOP_KEYS = [
   'cleanup',
 ];
 const PIPELINE_KEYS = ['max_iterations', 'step_timeout_minutes', 'setup', 'steps'];
-const STEP_KEYS = ['name', 'agent', 'command', 'on_fail', 'timeout_minutes', 'pr'];
+const STEP_KEYS = [
+  'name',
+  'agent',
+  'command',
+  'on_fail',
+  'timeout_minutes',
+  'pr',
+  'read_only',
+  'scope',
+  'needs_info',
+];
 const PR_KEYS = ['template', 'draft', 'reviewers'];
 
 // Claves que existieron en versiones anteriores del diseño.
@@ -297,6 +307,18 @@ function normalizePipeline(raw, problems) {
     if (s.pr === true && type === 'command')
       problems.push(`${label}: \`pr: true\` solo vale en un paso \`agent\``);
 
+    for (const key of ['read_only', 'needs_info']) {
+      if (s[key] !== undefined && typeof s[key] !== 'boolean')
+        problems.push(`${label}: \`${key}\` debe ser true o false`);
+      if (s[key] === true && type === 'command')
+        problems.push(`${label}: \`${key}: true\` solo vale en un paso \`agent\``);
+    }
+    if (s.scope !== undefined && !names.has(s.scope)) {
+      problems.push(
+        `${label}: \`scope\` debe apuntar a un paso anterior (\`${s.scope}\` no lo es)`,
+      );
+    }
+
     if (typeof s.name === 'string') names.add(s.name);
     steps.push({
       name: s.name,
@@ -306,6 +328,9 @@ function normalizePipeline(raw, problems) {
       on_fail: s.on_fail ?? null,
       timeout_minutes: s.timeout_minutes ?? step_timeout_minutes,
       pr: s.pr === true,
+      read_only: s.read_only === true,
+      needs_info: s.needs_info === true,
+      scope: s.scope ?? null,
     });
   });
 

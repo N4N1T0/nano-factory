@@ -2,7 +2,7 @@
 // `gh` falso para los tests. Lee y guarda su estado en el JSON de FAKE_GH_STATE
 // y registra cada llamada en `calls`. Ver tests/README.md.
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 
 const file = process.env.FAKE_GH_STATE;
 if (!file) {
@@ -14,7 +14,12 @@ const args = process.argv.slice(2);
 state.calls ??= [];
 state.calls.push(args);
 
-const save = () => writeFileSync(file, JSON.stringify(state, null, 2));
+// Escritura atómica: los tests leen el estado mientras el daemon aún puede estar guardándolo.
+const save = () => {
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(state, null, 2));
+  renameSync(tmp, file);
+};
 const out = (v) => {
   save();
   process.stdout.write(typeof v === 'string' ? v : JSON.stringify(v));

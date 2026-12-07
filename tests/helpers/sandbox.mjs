@@ -3,7 +3,8 @@
 // See tests/README.md.
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -73,7 +74,7 @@ export function sandbox(
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-test-'));
   // A live daemon may write to the directory while it is being deleted (ENOTEMPTY): first it
-  // is stopped and we wait for it to die. rmSync retries in case Windows is slow to release a file.
+  // is stopped and we wait for it to die. The async rm, because on Node 20 rmSync does not retry EBUSY.
   t?.after(async () => {
     const pid = pidDelDaemon(repoDir);
     if (pid) {
@@ -82,7 +83,7 @@ export function sandbox(
       spawnSync(process.execPath, [BIN, 'stop'], { cwd: repoDir, env, encoding: 'utf8' });
       await esperarFin(pid);
     }
-    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   });
 
   const origin = join(dir, 'origin.git');

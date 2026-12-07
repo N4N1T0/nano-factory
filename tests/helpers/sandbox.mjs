@@ -92,6 +92,7 @@ export function sandbox(
   const claudeScenario = join(dir, 'claude-scenario.json');
   const claudeLog = join(dir, 'claude-log.jsonl');
   const codexLog = join(dir, 'codex-log.jsonl');
+  const npmLog = join(dir, 'npm-log.jsonl');
 
   const git = (cwd, ...args) =>
     execFileSync('git', args, { cwd, env: { ...process.env, ...GIT_ENV }, encoding: 'utf8' });
@@ -146,6 +147,8 @@ export function sandbox(
     FAKE_CLAUDE_SCENARIO: claudeScenario,
     FAKE_CLAUDE_LOG: claudeLog,
     FAKE_CODEX_LOG: codexLog,
+    FACTORY_NPM_BIN: join(FAKES, 'npm.mjs'),
+    FAKE_NPM_LOG: npmLog,
   };
   delete env.FACTORY_DEBUG;
 
@@ -181,6 +184,10 @@ export function sandbox(
     /** Invocations of the fake `codex`: args and stdin received. */
     codexCalls() {
       return readLog(codexLog);
+    },
+    /** Invocations of the fake `npm`: the args of each one. */
+    npmCalls() {
+      return readLog(npmLog);
     },
   };
 }

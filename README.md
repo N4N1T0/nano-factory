@@ -35,6 +35,14 @@ factory-review (success)  |  factory-failed (error, with comment and log)
 - [`gh`](https://cli.github.com/), authenticated with push permission on the repo
 - An agent harness: `claude` (supported), `codex` or a custom command (unverified)
 
+## Install
+
+```bash
+npm i -g nano-factory
+factory --version
+factory update              # later: installs the latest published version globally
+```
+
 ## Usage
 
 ```bash
@@ -53,6 +61,8 @@ factory stop
 | `factory <number> --dry-run` | Shows the plan, template, mentions and preflight without changing anything. |
 | `factory labels [--dry-run]` | Creates any missing labels. |
 | `factory cleanup [--dry-run]` | Removes worktrees and `factory/issue-N` branches (local and on origin) of issues whose PR was merged at least `cleanup.after_hours` ago. Works even with `cleanup.enabled: false`. |
+| `factory update [--dry-run]` | Updates the global install to the latest version on npm (`npm install -g nano-factory@latest`); does nothing if already on it. Running daemons keep the old version until restarted. `--dry-run` only shows what it would install. |
+| `factory --version` / `-v` | Prints the installed version. |
 
 Before starting, the preflight checks `gh` authentication and push permission, that the base branch exists, the labels, and that the PR template, `.gitattributes` and agents are on the base branch. It also checks the reviewer mentions. A failed check stops `start`; a warning does not.
 

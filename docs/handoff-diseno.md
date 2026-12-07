@@ -230,6 +230,8 @@ Current `tools:` per agent: `triage`, `research` and `ship` have `Read, Glob, Gr
 | `factory <number> --dry-run` | Shows the plan, the template, the mentions and the ship block, and runs the preflight. Changes nothing. |
 | `factory labels [--dry-run]` | Creates the configured labels that do not exist. Does not modify existing ones. |
 | `factory cleanup [--dry-run]` | One pass of the clean-up described in §2: removes the worktrees and branches of issues whose PR merged at least `cleanup.after_hours` ago. Runs with or without `cleanup.enabled`. `--dry-run` only lists. |
+| `factory update [--dry-run]` | Issue #77. The supported install is global (`npm i -g nano-factory`). Runs `npm view nano-factory version`; if it equals the installed version it says `already up to date` and installs nothing. Otherwise it runs `npm install -g nano-factory@latest` and asks to restart running daemons (`factory stop && factory start`): it checks no PIDs, since each repo keeps its own. Never calls `sudo`; on failure npm's stderr and exit code pass through. `--dry-run` only shows the versions and the command. No command checks for new versions on its own. Works in any directory, without `factory.yaml` or preflight. |
+| `factory --version` / `-v` | Prints only the installed version, from the package's `package.json`. No network, no `factory.yaml`. |
 
 ## 9. Package structure
 
@@ -254,6 +256,7 @@ factory/
 │   ├── dry.js              (dryRun)
 │   ├── init.js             (init wizard; also writes .gitattributes)
 │   ├── bin.js              (resolves external binaries; FACTORY_<NAME>_BIN overrides them)
+│   ├── update.js           (version, update: npm view and npm install -g)
 │   └── harnesses/          (index.js, claude.js, codex.js, custom.js)
 ├── tests/                  (node:test; one seam: the factory process with fake gh and claude and a bare origin; see tests/README.md)
 └── templates/

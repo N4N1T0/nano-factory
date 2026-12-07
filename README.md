@@ -49,13 +49,15 @@ factory update              # later: installs the latest published version globa
 factory init                # wizard: harness, repo, setup and gates; writes factory.yaml, agents, skills, PR template; creates labels
 git add factory.yaml .gitignore .gitattributes .factory/pr-template.md .claude/ && git commit   # must be on the base branch
 factory start               # preflight + background daemon
+factory list                # running daemons in every repo
 factory stop
 ```
 
 | Command | What it does |
 | --- | --- |
 | `factory init [--harness claude\|codex\|custom] [--repo owner/repo] [--setup CMD,...] [--gates CMD,...] [--command TEMPLATE] [--agents DIR] [--skills DIR] [--force]` | Sets up the repo. Asks on stdin for whatever is not given as a flag. Without `--force` it does not overwrite existing files or `factory.yaml`. `--agents` only accepts the harness folder; `--command` only applies to `custom`. |
-| `factory start` / `factory stop` | `start` runs the preflight, then starts the background daemon. `stop` sends SIGTERM to it and removes the PID file. PID in `.factory/factory.pid`, log in `.factory/factory.log`. |
+| `factory start` / `factory stop` | `start` runs the preflight, then starts the background daemon. `stop` sends SIGTERM to it and removes the PID file. PID in `.factory/factory.pid`, log in `.factory/factory.log`. One daemon per clone: `start` refuses while one is alive. |
+| `factory list` | Lists running daemons across repos: PID, repo, uptime and path. Works from any folder. |
 | `factory run` | Daemon in the foreground: creates missing labels, moves orphaned issues to `factory-failed`, then polls every `poll_seconds`. |
 | `factory <number> [--force]` | Runs one issue by hand. `--force` retries one stuck in in-progress, starting from a clean branch, and also updates an open PR. |
 | `factory <number> --dry-run` | Shows the plan, template, mentions and preflight without changing anything. |

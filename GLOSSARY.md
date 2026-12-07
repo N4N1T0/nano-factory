@@ -25,6 +25,9 @@ _Avoid_: iteration, retry.
 
 ## Execution
 
+**Daemon**: the background process `factory start` launches for one clone of a repo. It watches `factory-ready` and processes issues one at a time. At most one per clone.
+_Avoid_: run, worker.
+
 **Claim**: the move from `factory-ready` to `factory-in-progress` that marks an issue as taken by the factory.
 
 **Orphaned issue**: an issue in `factory-in-progress` whose execution is no longer alive.

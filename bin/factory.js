@@ -3,7 +3,7 @@
 
 import { runCleanup } from '../src/cleanup.js';
 import { loadConfig } from '../src/config.js';
-import { runDaemon, startDaemon, stopDaemon } from '../src/daemon.js';
+import { listDaemons, runDaemon, startDaemon, stopDaemon } from '../src/daemon.js';
 import { dryRun } from '../src/dry.js';
 import { init } from '../src/init.js';
 import { labelsCommand } from '../src/labels.js';
@@ -13,6 +13,7 @@ import { update, version } from '../src/update.js';
 const USAGE = `Usage:
   factory init [--harness claude|codex|custom] [--repo owner/repo] [--setup CMD,...] [--gates CMD,...] [--command TEMPLATE] [--agents DIR] [--skills DIR] [--force]
   factory start | stop | run
+  factory list
   factory <number> [--force]
   factory <number> --dry-run
   factory labels [--dry-run]
@@ -123,6 +124,16 @@ async function main(argv) {
       return 1;
     }
     return stopDaemon({ cwd });
+  }
+
+  if (command === 'list') {
+    if (flags.size || rest.length) {
+      console.error(
+        `Invalid arguments: ${[...rest, ...[...flags].map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
+      );
+      return 1;
+    }
+    return listDaemons();
   }
 
   if (command === 'run') {

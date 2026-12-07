@@ -8,10 +8,13 @@ import {
   existsSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
+  rmSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runCleanup } from './cleanup.js';
@@ -33,7 +36,26 @@ function logPath(cwd) {
   return join(cwd, LOG_FILE);
 }
 
+// An index of the daemons of every clone, so `factory list` finds them; the PID in the repo stays the source of truth.
+function registryDir() {
+  return join(process.env.FACTORY_HOME || join(homedir(), '.factory'), 'daemons');
+}
+
+function savedPid(cwd) {
+  try {
+    return Number(readFileSync(pidPath(cwd), 'utf8').trim()) || 0;
+  } catch {
+    return 0;
+  }
+}
+
 export function startDaemon(config, { cwd = process.cwd() } = {}) {
+  const running = savedPid(cwd);
+  if (running && pidAlive(running)) {
+    console.error(`Daemon already running (PID ${running}). Stop it with: factory stop`);
+    return 1;
+  }
+
   const result = preflight(config);
   if (!result.ok) {
     printChecks(result.checks, console.error);
@@ -53,6 +75,16 @@ export function startDaemon(config, { cwd = process.cwd() } = {}) {
   child.unref();
   closeSync(logFd);
   writeFileSync(pidPath(cwd), String(child.pid));
+  mkdirSync(registryDir(), { recursive: true });
+  writeFileSync(
+    join(registryDir(), `${child.pid}.json`),
+    JSON.stringify({
+      pid: child.pid,
+      repo: config.repo,
+      cwd,
+      startedAt: new Date().toISOString(),
+    }),
+  );
   console.log(`Daemon started (PID ${child.pid}). Log: ${LOG_FILE}`);
   return 0;
 }
@@ -76,8 +108,58 @@ export function stopDaemon({ cwd = process.cwd() } = {}) {
   } catch {
     // best effort
   }
+  if (pid) rmSync(join(registryDir(), `${pid}.json`), { force: true });
   console.log('Daemon stopped.');
   return 0;
+}
+
+/** Prints the live daemons of every clone and drops the registry entries of dead ones. */
+export function listDaemons() {
+  const dir = registryDir();
+  const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.json')) : [];
+  const live = [];
+  for (const f of files) {
+    let entry;
+    try {
+      entry = JSON.parse(readFileSync(join(dir, f), 'utf8'));
+    } catch {
+      entry = null;
+    }
+    if (entry?.pid > 0 && pidAlive(entry.pid)) live.push(entry);
+    else rmSync(join(dir, f), { force: true });
+  }
+  if (!live.length) {
+    console.log('No daemons running.');
+    return 0;
+  }
+  const rows = [
+    ['PID', 'REPO', 'UPTIME', 'PATH'],
+    ...live.map((d) => [
+      String(d.pid),
+      String(d.repo ?? '?'),
+      uptime(d.startedAt),
+      String(d.cwd ?? '?'),
+    ]),
+  ];
+  const widths = [0, 1, 2].map((i) => Math.max(...rows.map((r) => r[i].length)));
+  for (const r of rows) {
+    console.log(
+      r
+        .map((c, i) => (i < 3 ? c.padEnd(widths[i]) : c))
+        .join('  ')
+        .trimEnd(),
+    );
+  }
+  return 0;
+}
+
+function uptime(startedAt) {
+  const minutes = Math.floor((Date.now() - Date.parse(startedAt)) / 60000);
+  if (!(minutes >= 0)) return '?';
+  const d = Math.floor(minutes / 1440);
+  const h = Math.floor((minutes % 1440) / 60);
+  const m = minutes % 60;
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
 }
 
 export async function runDaemon(config, { cwd = process.cwd() } = {}) {

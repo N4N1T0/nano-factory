@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { stringify } from 'yaml';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const BIN = join(ROOT, 'bin', 'factory.js');
+export const BIN = join(ROOT, 'bin', 'factory.js');
 const FAKES = join(ROOT, 'tests', 'fakes');
 
 const GIT_ENV = {
@@ -149,6 +149,7 @@ export function sandbox(
     FAKE_CODEX_LOG: codexLog,
     FACTORY_NPM_BIN: join(FAKES, 'npm.mjs'),
     FAKE_NPM_LOG: npmLog,
+    FACTORY_HOME: join(dir, 'home'),
   };
   delete env.FACTORY_DEBUG;
 

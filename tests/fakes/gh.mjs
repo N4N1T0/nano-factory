@@ -221,7 +221,8 @@ function api(path) {
   const rawPath = (path ?? '').split('?')[0];
   const seg = rawPath.split('/').filter(Boolean);
 
-  if (seg[0] === 'user' && seg.length === 1) out(state.user ?? { login: 'tester' });
+  if (seg[0] === 'user' && seg.length === 1)
+    out(state.user ?? { login: 'tester', id: 1, name: 'Tess Ter' });
   if (seg[0] === 'users' && seg[1]) {
     const login = seg[1];
     if ((state.users ?? []).includes(login)) out({ login });

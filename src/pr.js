@@ -1,7 +1,7 @@
 // PR: mention resolution, delivery context block and PR opening.
 
 import { commitAll, git } from './git.js';
-import { gh, ghJson, ghTry, listDir, readBaseFile } from './github.js';
+import { getCommitIdentity, gh, ghJson, ghTry, listDir, readBaseFile } from './github.js';
 
 const BOT = /@[A-Za-z0-9][A-Za-z0-9-]*\[bot\]/g;
 
@@ -92,7 +92,7 @@ export function openPr(config, issue, ship, { worktreeDir, force = false } = {})
   const [owner] = config.repo.split('/');
   const head = `${owner}:${branch}`;
 
-  commitAll(worktreeDir, ship.title);
+  commitAll(worktreeDir, ship.title, getCommitIdentity());
 
   const pushArgs = force
     ? ['push', '--force-with-lease', 'origin', branch]

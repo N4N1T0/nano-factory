@@ -42,6 +42,9 @@ _Avoid_: run.
 **Clean-up**: removing the worktree and branches of an execution whose PR has merged. Only merged PRs qualify.
 _Avoid_: purge, prune.
 
+**Commit identity**: the GitHub account the factory's commits are attributed to. The same account that opens the PR.
+_Avoid_: signature, factory user.
+
 ## Review
 
 **Review (step)**: the agent step that compares the diff with the plan and the issue.

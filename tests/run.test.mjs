@@ -1083,6 +1083,18 @@ test('ship: commit, push, gh pr create, issue moves to factory-review and the wo
   assert.ok(writes.some((w) => w.some((x) => x.includes('Closes #7'))));
   assert.ok(writes.some((w) => w.some((x) => x.includes('@claude'))));
   assert.ok(writes.some((w) => w.some((x) => x === '--base') && w.includes('main')));
+  const who = sb.git(
+    '--git-dir',
+    sb.origin,
+    'log',
+    '-1',
+    '--format=%an <%ae>|%cn <%ce>',
+    'factory/issue-7',
+  );
+  assert.equal(
+    who.trim(),
+    'Tess Ter <1+tester@users.noreply.github.com>|Tess Ter <1+tester@users.noreply.github.com>',
+  );
 
   // worktree deleted, execution directory kept
   assert.ok(!existsSync(wtDir(sb, 7)), 'the worktree must be deleted after publishing the PR');

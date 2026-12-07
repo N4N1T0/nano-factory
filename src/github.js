@@ -52,6 +52,12 @@ export function getLogin() {
   return ghJson(['api', 'user']).login;
 }
 
+// The noreply address ties commits to the gh user's account; deploy integrations such as Vercel block unknown authors.
+export function getCommitIdentity() {
+  const { login, id, name } = ghJson(['api', 'user']);
+  return { name: name || login, email: `${id}+${login}@users.noreply.github.com` };
+}
+
 export function repoInfo(repo) {
   return ghJson(['api', `repos/${repo}`]);
 }

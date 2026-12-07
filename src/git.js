@@ -1,17 +1,11 @@
-// Factory git operations: fixed identity, worktrees and temporary index.
+// Factory git operations: commits, worktrees and temporary index.
 
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const GIT_ENV = {
-  GIT_AUTHOR_NAME: 'factory',
-  GIT_AUTHOR_EMAIL: 'factory@example.invalid',
-  GIT_COMMITTER_NAME: 'factory',
-  GIT_COMMITTER_EMAIL: 'factory@example.invalid',
-  GIT_CONFIG_NOSYSTEM: '1',
-};
+const GIT_ENV = { GIT_CONFIG_NOSYSTEM: '1' };
 
 export function git(args, { cwd = process.cwd(), env = {} } = {}) {
   const r = spawnSync('git', args, {
@@ -48,9 +42,17 @@ export function snapshotTree(dir) {
   }
 }
 
-export function commitAll(dir, title) {
+export function commitAll(dir, title, { name, email }) {
   const add = git(['add', '-A'], { cwd: dir });
   if (add.code !== 0) throw new Error(`could not run git add: ${add.stderr}`);
-  const commit = git(['commit', '-m', `factory: ${title}`], { cwd: dir });
+  const commit = git(['commit', '-m', `factory: ${title}`], {
+    cwd: dir,
+    env: {
+      GIT_AUTHOR_NAME: name,
+      GIT_AUTHOR_EMAIL: email,
+      GIT_COMMITTER_NAME: name,
+      GIT_COMMITTER_EMAIL: email,
+    },
+  });
   if (commit.code !== 0) throw new Error(`could not commit: ${commit.stderr}`);
 }

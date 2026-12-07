@@ -121,7 +121,7 @@ export function sandbox(
     JSON.stringify(
       {
         issues,
-        user: user ?? { login: 'tester' },
+        user: user ?? { login: 'tester', id: 1, name: 'Tess Ter' },
         repo: repo ?? { permissions: { push: true } },
         branches,
         labels,

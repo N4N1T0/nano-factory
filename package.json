@@ -1,6 +1,6 @@
 {
   "name": "nano-factory",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "CLI mínimo que convierte issues de GitHub con el label factory-ready en pull requests mediante un pipeline de agentes de IA y comandos.",
   "type": "module",
   "license": "MIT",

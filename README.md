@@ -1,8 +1,8 @@
 # nano-factory
 
-A minimal npm package that turns GitHub issues into pull requests. You install it in a repository and it runs in the background as a daemon: every 60 seconds it looks for issues labelled `factory-ready` and runs a deterministic pipeline of steps on each one. Steps that need judgement are carried out by AI agents you define, inside whichever harness you use (for example Claude Code).
+A minimal npm package that turns GitHub issues into pull requests. You install it in a repository and it runs in the background as a daemon: every `poll_seconds` (60 by default) it looks for issues labelled `factory-ready` and runs a deterministic pipeline of steps on each one. Steps that need judgement are carried out by AI agents you define, inside whichever harness you use (for example Claude Code).
 
-> **Status:** early development. Only `factory <number> --dry-run` works so far; the rest is being built ticket by ticket ([#1](https://github.com/N4N1T0/nano-factory/issues/1)). The full design is in [`docs/handoff-diseno.md`](docs/handoff-diseno.md) and the vocabulary in [`GLOSSARY.md`](GLOSSARY.md). The CLI's messages are in Spanish.
+> **Status:** early development. Every command below is implemented and covered by the test suite (`npm test`). Only the `claude` harness is verified; `codex` and `custom` are not (see Requirements). Open work is tracked under [#1](https://github.com/N4N1T0/nano-factory/issues/1). The full design is in [`docs/handoff-diseno.md`](docs/handoff-diseno.md) and the vocabulary in [`GLOSSARY.md`](GLOSSARY.md). The CLI's messages are in Spanish.
 
 ## How it works
 
@@ -38,7 +38,7 @@ factory-review (success)  |  factory-failed (error, with comment and log)
 ## Usage
 
 ```bash
-factory init                # wizard: harness, repo, gates; copies agents and PR template, creates labels
+factory init                # wizard: harness, repo, setup and gates; writes factory.yaml, agents, skills, PR template; creates labels
 git add factory.yaml .gitignore .gitattributes .factory/pr-template.md .claude/ && git commit   # must be on the base branch
 factory start               # preflight + background daemon
 factory stop
@@ -46,12 +46,15 @@ factory stop
 
 | Command | What it does |
 | --- | --- |
-| `factory init [--harness claude] [--repo owner/repo] [--agents DIR] [--skills DIR] [--force]` | Sets up the repo. |
-| `factory start` / `factory stop` | Starts (after the preflight) or stops the daemon. PID in `.factory/factory.pid`, log in `.factory/factory.log`. |
-| `factory run` | Daemon in the foreground. |
-| `factory <number> [--force]` | Runs one issue by hand. `--force` retries one stuck in in-progress, starting from a clean branch. |
+| `factory init [--harness claude\|codex\|custom] [--repo owner/repo] [--setup CMD,...] [--gates CMD,...] [--command PLANTILLA] [--agents DIR] [--skills DIR] [--force]` | Sets up the repo. Asks on stdin for whatever is not given as a flag. Without `--force` it does not overwrite existing files or `factory.yaml`. `--agents` only accepts the harness folder; `--command` only applies to `custom`. |
+| `factory start` / `factory stop` | `start` runs the preflight, then starts the background daemon. `stop` sends SIGTERM to it and removes the PID file. PID in `.factory/factory.pid`, log in `.factory/factory.log`. |
+| `factory run` | Daemon in the foreground: creates missing labels, moves orphaned issues to `factory-failed`, then polls every `poll_seconds`. |
+| `factory <number> [--force]` | Runs one issue by hand. `--force` retries one stuck in in-progress, starting from a clean branch, and also updates an open PR. |
 | `factory <number> --dry-run` | Shows the plan, template, mentions and preflight without changing anything. |
 | `factory labels [--dry-run]` | Creates any missing labels. |
+| `factory cleanup [--dry-run]` | Removes worktrees and `factory/issue-N` branches (local and on origin) of issues whose PR was merged at least `cleanup.after_hours` ago. Works even with `cleanup.enabled: false`. |
+
+Before starting, the preflight checks `gh` authentication and push permission, that the base branch exists, the labels, and that the PR template, `.gitattributes` and agents are on the base branch. It also checks the reviewer mentions. A failed check stops `start`; a warning does not.
 
 ## Configuration
 
@@ -82,6 +85,8 @@ pr:
 
 Mentions are quoted: in YAML an unquoted value cannot start with `@`. Agents are defined as files in the harness's folder (e.g. `.claude/agents/`); the YAML only maps steps to agents. Full example in section 6 of the [design](docs/handoff-diseno.md).
 
+Other keys: `workdir` (default `.factory/work`); `harness_command` (the command template, required with `harness: custom`); `labels` (rename any of the five labels); `pipeline.step_timeout_minutes` (default 30) and per-step `timeout_minutes`; and `cleanup`, off by default, with `enabled`, `worktrees`, `local_branches`, `remote_branches`, `after_hours` (24) and `interval_minutes` (60).
+
 ## Labels
 
 | Label | Meaning |
@@ -91,6 +96,8 @@ Mentions are quoted: in YAML an unquoted value cannot start with `@`. Agents are
 | `factory-needs-info` | Triage asked for more information. |
 | `factory-review` | PR open, awaiting human review. |
 | `factory-failed` | Error; see the comment and log. |
+
+The names are set under `labels:` in `factory.yaml`; `factory labels` creates any that are missing.
 
 ## Development
 

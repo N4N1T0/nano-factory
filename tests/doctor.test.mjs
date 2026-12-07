@@ -4,7 +4,7 @@ import { CLEAN_FILES, sandbox } from './helpers/sandbox.mjs';
 
 const ISSUE = { 7: { title: 'x' } };
 
-test('preflight falla sin permiso de push', (t) => {
+test('preflight fails without push permission', (t) => {
   const sb = sandbox(t, {
     issues: ISSUE,
     files: CLEAN_FILES,
@@ -12,38 +12,38 @@ test('preflight falla sin permiso de push', (t) => {
   });
   const r = sb.run(['7', '--dry-run']);
   assert.equal(r.code, 1);
-  assert.match(r.stdout, /sin permiso de push a acme\/widgets/);
+  assert.match(r.stdout, /no push permission to acme\/widgets/);
 });
 
-test('preflight falla si la rama base no existe', (t) => {
+test('preflight fails if the base branch does not exist', (t) => {
   const sb = sandbox(t, { issues: ISSUE, files: CLEAN_FILES, branches: ['master'] });
   const r = sb.run(['7', '--dry-run']);
   assert.equal(r.code, 1);
-  assert.match(r.stdout, /la rama base main no existe/);
+  assert.match(r.stdout, /base branch main does not exist/);
 });
 
-test('preflight falla si falta .gitattributes en la rama base', (t) => {
+test('preflight fails if .gitattributes is missing from the base branch', (t) => {
   const files = { ...CLEAN_FILES };
   delete files['.gitattributes'];
   const sb = sandbox(t, { issues: ISSUE, files });
   const r = sb.run(['7', '--dry-run']);
   assert.equal(r.code, 1);
-  assert.match(r.stdout, /falta \.gitattributes en la rama base/);
+  assert.match(r.stdout, /\.gitattributes is missing from the base branch/);
 });
 
-test('preflight falla si .gitattributes existe pero no fija eol=lf ni text=auto', (t) => {
-  // Un .gitattributes previo del repo: init no lo sobrescribe sin --force, así que la regla no se aplica.
+test('preflight fails if .gitattributes exists but does not set eol=lf or text=auto', (t) => {
+  // A previous .gitattributes in the repo: init does not overwrite it without --force, so the rule does not apply.
   const files = { ...CLEAN_FILES, '.gitattributes': '*.png binary\n' };
   const sb = sandbox(t, { issues: ISSUE, files });
   const r = sb.run(['7', '--dry-run']);
   assert.equal(r.code, 1);
-  assert.match(r.stdout, /\.gitattributes en la rama base no fija eol=lf y text=auto/);
+  assert.match(r.stdout, /\.gitattributes in the base branch does not set eol=lf and text=auto/);
   assert.match(r.stdout, /\* text=auto eol=lf/);
-  assert.match(r.stdout, /al principio del fichero/);
-  assert.match(r.stdout, /haz commit de \.gitattributes/);
+  assert.match(r.stdout, /at the top of the file/);
+  assert.match(r.stdout, /commit \.gitattributes/);
 });
 
-test('preflight avisa si faltan labels pero no falla', (t) => {
+test('preflight warns if labels are missing but does not fail', (t) => {
   const sb = sandbox(t, {
     issues: ISSUE,
     files: CLEAN_FILES,
@@ -51,20 +51,20 @@ test('preflight avisa si faltan labels pero no falla', (t) => {
   });
   const r = sb.run(['7', '--dry-run']);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /faltan labels: factory-in-progress/);
-  assert.match(r.stdout, /Resultado: sin fallos, 1 aviso/);
+  assert.match(r.stdout, /missing labels: factory-in-progress/);
+  assert.match(r.stdout, /Result: no failures, 1 warning/);
 });
 
-test('preflight falla si falta un archivo de agente', (t) => {
+test('preflight fails if an agent file is missing', (t) => {
   const files = { ...CLEAN_FILES };
   delete files['.claude/agents/ship.md'];
   const sb = sandbox(t, { issues: ISSUE, files });
   const r = sb.run(['7', '--dry-run']);
   assert.equal(r.code, 1);
-  assert.match(r.stdout, /faltan agentes en la rama base: \.claude\/agents\/ship\.md/);
+  assert.match(r.stdout, /missing agents in the base branch: \.claude\/agents\/ship\.md/);
 });
 
-test('mención que no es usuario sale como aviso (posible app)', (t) => {
+test('a mention that is not a user shows as a warning (possibly an app)', (t) => {
   const sb = sandbox(t, {
     issues: ISSUE,
     files: CLEAN_FILES,
@@ -72,10 +72,10 @@ test('mención que no es usuario sale como aviso (posible app)', (t) => {
   });
   const r = sb.run(['7', '--dry-run']);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /@claude: no es un usuario \(¿app o bot\?\)/);
+  assert.match(r.stdout, /@claude: not a user \(app or bot\?\)/);
 });
 
-test('mención usuario pero no colaborador avisa', (t) => {
+test('a mention that is a user but not a collaborator warns', (t) => {
   const sb = sandbox(t, {
     issues: ISSUE,
     files: CLEAN_FILES,
@@ -85,10 +85,10 @@ test('mención usuario pero no colaborador avisa', (t) => {
   });
   const r = sb.run(['7', '--dry-run']);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /@alice: no es colaborador de acme\/widgets/);
+  assert.match(r.stdout, /@alice: not a collaborator of acme\/widgets/);
 });
 
-test('mención usuario y colaborador sale ok', (t) => {
+test('a mention that is a user and a collaborator is ok', (t) => {
   const sb = sandbox(t, {
     issues: ISSUE,
     files: CLEAN_FILES,
@@ -98,10 +98,10 @@ test('mención usuario y colaborador sale ok', (t) => {
   });
   const r = sb.run(['7', '--dry-run']);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /@alice: usuario y colaborador/);
+  assert.match(r.stdout, /@alice: user and collaborator/);
 });
 
-test('reviewers auto detecta bots de .github/workflows', (t) => {
+test('reviewers auto detects bots in .github/workflows', (t) => {
   const sb = sandbox(t, {
     issues: ISSUE,
     files: {

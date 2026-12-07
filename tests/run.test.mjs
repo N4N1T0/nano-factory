@@ -10,37 +10,37 @@ const FILES = {
   '.gitattributes': GITATTRIBUTES,
 };
 
-// Directorio de ejecuciones de un issue en el repo del sandbox.
+// Execution directory of an issue in the sandbox repo.
 function executionsDir(sb, number) {
   return join(sb.repo, '.factory/work', 'executions', String(number));
 }
 
-// Nombres de los subdirectorios de ejecución (timestamps).
+// Names of the execution subdirectories (timestamps).
 function execTimestamps(sb, number) {
   const d = executionsDir(sb, number);
   return existsSync(d) ? readdirSync(d) : [];
 }
 
-// Directorio del worktree de un issue.
+// Worktree directory of an issue.
 function wtDir(sb, number) {
   return join(sb.repo, '.factory/work', `issue-${number}`);
 }
 
-// Último comentario del issue en el estado del gh falso.
+// Last comment on the issue in the fake gh state.
 function lastComment(sb, number) {
   const state = sb.ghState();
   const comments = state.issues?.[number]?.comments ?? [];
   return comments[comments.length - 1];
 }
 
-// Labels actuales de un issue en el estado del gh falso.
+// Current labels of an issue in the fake gh state.
 function issueLabels(sb, number) {
   return (sb.ghState().issues?.[number]?.labels ?? []).map((l) => l.name);
 }
 
-test('factory <n> sin factory-ready lo acepta y lo marca in-progress', (t) => {
+test('factory <n> without factory-ready accepts it and marks it in-progress', (t) => {
   const sb = sandbox(t, {
-    issues: { 7: { title: 'Título', body: 'Cuerpo' } },
+    issues: { 7: { title: 'Title', body: 'Body' } },
     files: FILES,
     config: {
       ...BASE_CONFIG,
@@ -53,7 +53,7 @@ test('factory <n> sin factory-ready lo acepta y lo marca in-progress', (t) => {
   const r = sb.run(['7']);
 
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /Factory del issue #7 completada/);
+  assert.match(r.stdout, /Factory for issue #7 completed/);
   assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
 
   const writes = sb.ghWrites();
@@ -64,7 +64,7 @@ test('factory <n> sin factory-ready lo acepta y lo marca in-progress', (t) => {
   );
 });
 
-test('factory <n> con factory-ready la quita y añade in-progress', (t) => {
+test('factory <n> with factory-ready removes it and adds in-progress', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B', labels: [{ name: 'factory-ready' }] } },
     files: FILES,
@@ -95,7 +95,7 @@ test('factory <n> con factory-ready la quita y añade in-progress', (t) => {
   );
 });
 
-test('cada ejecución tiene su directorio executions/<N>/<timestamp>/ con context.md', (t) => {
+test('each execution has its executions/<N>/<timestamp>/ directory with context.md', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -114,18 +114,15 @@ test('cada ejecución tiene su directorio executions/<N>/<timestamp>/ con contex
   assert.equal(r.code, 0, r.stderr);
 
   const stamps = execTimestamps(sb, 7);
-  assert.ok(
-    stamps.length >= 1,
-    `esperaba al menos una ejecución, obtuve: ${JSON.stringify(stamps)}`,
-  );
+  assert.ok(stamps.length >= 1, `expected at least one execution, got: ${JSON.stringify(stamps)}`);
 
   const execDir = join(executionsDir(sb, 7), stamps[0]);
   assert.ok(existsSync(join(execDir, 'context.md')));
-  assert.match(readFileSync(join(execDir, 'context.md'), 'utf8'), /Contexto del paso `build`/);
-  assert.match(readFileSync(join(execDir, 'context.md'), 'utf8'), /# Contexto del paso/);
+  assert.match(readFileSync(join(execDir, 'context.md'), 'utf8'), /Context of step `build`/);
+  assert.match(readFileSync(join(execDir, 'context.md'), 'utf8'), /# Context of step/);
 });
 
-test('fallo de setup termina en factory-failed con comentario que incluye el log', (t) => {
+test('a setup failure ends in factory-failed with a comment that includes the log', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -139,18 +136,18 @@ test('fallo de setup termina en factory-failed con comentario que incluye el log
   });
 
   const r = sb.run(['7']);
-  assert.equal(r.code, 0, r.stderr); // la CLI no falla, el issue termina en failed
+  assert.equal(r.code, 0, r.stderr); // the CLI does not fail, the issue ends in failed
 
   assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
   const comment = lastComment(sb, 7);
-  assert.ok(comment, 'esperaba un comentario en el issue');
-  assert.match(comment.body, /Factory falló/);
+  assert.ok(comment, 'expected a comment on the issue');
+  assert.match(comment.body, /Factory failed/);
 
-  // no queda factory-in-progress ni factory-review
+  // neither factory-in-progress nor factory-review is left
   assert.ok(!issueLabels(sb, 7).includes('factory-review'));
 });
 
-test('pasos command escriben <paso>.log solo si fallan', (t) => {
+test('command steps write <step>.log only if they fail', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -175,12 +172,12 @@ test('pasos command escriben <paso>.log solo si fallan', (t) => {
   const execDir = join(executionsDir(sb, 7), stamps[0]);
 
   const files = readdirSync(execDir);
-  assert.ok(!files.includes('build.log'), 'build no debe tener .log (pasó)');
-  assert.ok(files.includes('test.log'), 'test debe tener .log (falló)');
+  assert.ok(!files.includes('build.log'), 'build must not have .log (it passed)');
+  assert.ok(files.includes('test.log'), 'test must have .log (it failed)');
   assert.match(readFileSync(join(execDir, 'test.log'), 'utf8'), /exit 1/);
 });
 
-test('paso que falla sin on_fail termina en factory-failed, comentario y worktree conserva', (t) => {
+test('a step that fails without on_fail ends in factory-failed, with a comment, and the worktree is kept', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -198,13 +195,13 @@ test('paso que falla sin on_fail termina en factory-failed, comentario y worktre
   assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
   const comment = lastComment(sb, 7);
   assert.ok(comment);
-  assert.match(comment.body, /Factory falló/);
+  assert.match(comment.body, /Factory failed/);
 
-  // worktree se conserva tras el fallo
-  assert.ok(existsSync(wtDir(sb, 7)), 'el worktree debe conservarse tras el fallo');
+  // the worktree is kept after the failure
+  assert.ok(existsSync(wtDir(sb, 7)), 'the worktree must be kept after the failure');
 });
 
-test('sin paso PR, el éxito termina en factory-review y se borra el worktree', (t) => {
+test('without a PR step, success ends in factory-review and the worktree is deleted', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -222,11 +219,11 @@ test('sin paso PR, el éxito termina en factory-review y se borra el worktree', 
   assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
   assert.ok(!issueLabels(sb, 7).includes('factory-failed'));
 
-  // worktree se borra tras el éxito (sin paso PR)
-  assert.ok(!existsSync(wtDir(sb, 7)), 'el worktree debe borrarse tras el éxito sin PR');
+  // the worktree is deleted after success (without a PR step)
+  assert.ok(!existsSync(wtDir(sb, 7)), 'the worktree must be deleted after success without a PR');
 });
 
-test('lock huérfano: PID muerto se detecta y se sobrescribe', (t) => {
+test('orphaned lock: a dead PID is detected and overwritten', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -238,7 +235,7 @@ test('lock huérfano: PID muerto se detecta y se sobrescribe', (t) => {
     },
   });
 
-  // Escribir un lock con un PID que no existe.
+  // Write a lock with a PID that does not exist.
   const lockDir = join(sb.repo, '.factory/work', 'locks');
   mkdirSync(lockDir, { recursive: true });
   writeFileSync(join(lockDir, 'issue-7.lock'), '999999');
@@ -248,7 +245,7 @@ test('lock huérfano: PID muerto se detecta y se sobrescribe', (t) => {
   assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
 });
 
-test('issue en factory-in-progress se rechaza sin --force', (t) => {
+test('an issue in factory-in-progress is rejected without --force', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B', labels: [{ name: 'factory-in-progress' }] } },
     files: FILES,
@@ -262,11 +259,11 @@ test('issue en factory-in-progress se rechaza sin --force', (t) => {
 
   const r = sb.run(['7']);
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /ya está en `factory-in-progress`/);
+  assert.match(r.stderr, /is already in `factory-in-progress`/);
   assert.match(r.stderr, /--force/);
 });
 
-test('con --force se reinicia un issue en factory-in-progress', (t) => {
+test('with --force an issue in factory-in-progress is restarted', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B', labels: [{ name: 'factory-in-progress' }] } },
     files: FILES,
@@ -278,18 +275,18 @@ test('con --force se reinicia un issue en factory-in-progress', (t) => {
     },
   });
 
-  // Primera vez con --force: limpia y ejecuta.
+  // First time with --force: it cleans up and runs.
   const r1 = sb.run(['7', '--force']);
   assert.equal(r1.code, 0, r1.stderr);
   assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
 
-  // Segunda vez con --force: el worktree de la primera ejecución ya no existe (se borró al éxito),
-  // pero --force igual debe funcionar.
+  // Second time with --force: the first execution's worktree no longer exists (it was deleted on success),
+  // but --force must still work.
   const r2 = sb.run(['7', '--force']);
   assert.equal(r2.code, 0, r2.stderr);
 });
 
-test('con --force se quitan las labels de resultados anteriores (factory-failed)', (t) => {
+test('with --force the labels from previous results (factory-failed) are removed', (t) => {
   const sb = sandbox(t, {
     issues: {
       7: {
@@ -312,7 +309,7 @@ test('con --force se quitan las labels de resultados anteriores (factory-failed)
   assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
 });
 
-test('on_fail vuelve al paso indicado y agota max_iterations', (t) => {
+test('on_fail returns to the indicated step and exhausts max_iterations', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -334,20 +331,20 @@ test('on_fail vuelve al paso indicado y agota max_iterations', (t) => {
   assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
   const comment = lastComment(sb, 7);
   assert.ok(comment);
-  assert.match(comment.body, /Factory falló/);
+  assert.match(comment.body, /Factory failed/);
 });
 
-test('factory <n> --dry-run sigue funcionando sin cambios', (t) => {
+test('factory <n> --dry-run keeps working without changes', (t) => {
   const sb = sandbox(t, { issues: { 7: { title: 'T', body: 'B' } }, files: FILES });
 
   const r = sb.run(['7', '--dry-run']);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /Dry-run del issue #7/);
+  assert.match(r.stdout, /Dry-run of issue #7/);
   assert.deepEqual(sb.ghWrites(), []);
   assert.deepEqual(issueLabels(sb, 7), []);
 });
 
-test('paso agent con veredicto pass avanza y termina en factory-review', (t) => {
+test('an agent step with verdict pass moves on and ends in factory-review', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -365,7 +362,7 @@ test('paso agent con veredicto pass avanza y termina en factory-review', (t) => 
   assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
 });
 
-test('paso agent con veredicto fail termina en factory-failed', (t) => {
+test('an agent step with verdict fail ends in factory-failed', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -383,7 +380,7 @@ test('paso agent con veredicto fail termina en factory-failed', (t) => {
   assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
 });
 
-test('paso agent triage con needs_info deja factory-needs-info y comentario', (t) => {
+test('a triage step with needs_info leaves factory-needs-info and a comment', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -401,10 +398,10 @@ test('paso agent triage con needs_info deja factory-needs-info y comentario', (t
   assert.deepEqual(issueLabels(sb, 7), ['factory-needs-info']);
   const comment = lastComment(sb, 7);
   assert.ok(comment);
-  assert.match(comment.body, /necesita más información/);
+  assert.match(comment.body, /needs more information/);
 });
 
-test('paso agent sin .json cuenta como fallo', (t) => {
+test('an agent step without a .json counts as a failure', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -422,7 +419,7 @@ test('paso agent sin .json cuenta como fallo', (t) => {
   assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
 });
 
-test('paso agent con timeout se mata y falla', (t) => {
+test('an agent step that times out is killed and fails', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -441,7 +438,7 @@ test('paso agent con timeout se mata y falla', (t) => {
   assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
 });
 
-test('salida de agente se muestra con prefijo #N [paso]', (t) => {
+test('agent output is shown with the #N [step] prefix', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -451,16 +448,16 @@ test('salida de agente se muestra con prefijo #N [paso]', (t) => {
         steps: [{ name: 'triage', agent: 'triage', needs_info: true }],
       },
     },
-    claude: { triage: { verdict: 'pass', text: 'listo' } },
+    claude: { triage: { verdict: 'pass', text: 'ready' } },
   });
 
   const r = sb.run(['7']);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /#7 \[triage\] {3}listo/);
+  assert.match(r.stdout, /#7 \[triage\] {3}ready/);
 });
 
-test('A6: un evento stream-json de 300 KB llega completo en una sola línea', (t) => {
-  const text = `${'A'.repeat(300_000)}FIN`;
+test('A6: a 300 KB stream-json event arrives whole on a single line', (t) => {
+  const text = `${'A'.repeat(300_000)}END`;
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -476,11 +473,11 @@ test('A6: un evento stream-json de 300 KB llega completo en una sola línea', (t
   const r = sb.run(['7']);
   assert.equal(r.code, 0, r.stderr);
   const lines = r.stdout.split('\n').filter((l) => l.startsWith('#7 [triage]   '));
-  assert.equal(lines.length, 1, 'esperaba una sola línea del agente');
-  assert.ok(lines[0].endsWith(`  ${text}`), 'la línea debe contener el texto íntegro');
+  assert.equal(lines.length, 1, 'expected a single line from the agent');
+  assert.ok(lines[0].endsWith(`  ${text}`), 'the line must contain the full text');
 });
 
-test('A7/A9: solo se muestra el texto del asistente, una vez; eventos no listados se ocultan', (t) => {
+test('A7/A9: only the assistant text is shown, once; unlisted events are hidden', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -493,7 +490,7 @@ test('A7/A9: solo se muestra el texto del asistente, una vez; eventos no listado
     claude: {
       triage: {
         verdict: 'pass',
-        text: 'Revisión lista',
+        text: 'Review ready',
         stream: [
           { type: 'hook_started', hook: 'SessionStart' },
           { type: 'thinking_tokens', tokens: 42 },
@@ -507,13 +504,13 @@ test('A7/A9: solo se muestra el texto del asistente, una vez; eventos no listado
   const r = sb.run(['7']);
   assert.equal(r.code, 0, r.stderr);
   const agentLines = r.stdout.split('\n').filter((l) => l.startsWith('#7 [triage]   '));
-  assert.deepEqual(agentLines, ['#7 [triage]   Revisión lista']);
+  assert.deepEqual(agentLines, ['#7 [triage]   Review ready']);
   for (const ruido of ['hook_started', 'thinking_tokens', 'rate_limit_event', 'commands']) {
-    assert.ok(!r.stdout.includes(ruido), `no debe aparecer ${ruido}`);
+    assert.ok(!r.stdout.includes(ruido), `must not show ${ruido}`);
   }
 });
 
-test('A8: un result con subtype distinto de success se muestra con su subtype', (t) => {
+test('A8: a result with a subtype other than success is shown with its subtype', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -531,7 +528,7 @@ test('A8: un result con subtype distinto de success se muestra con su subtype', 
             type: 'result',
             subtype: 'error_max_turns',
             is_error: true,
-            result: 'se agotaron los turnos',
+            result: 'the turns ran out',
           },
         ],
       },
@@ -540,12 +537,12 @@ test('A8: un result con subtype distinto de success se muestra con su subtype', 
 
   const r = sb.run(['7']);
   assert.ok(
-    r.stdout.includes('#7 [triage]   → fallo del agente (error_max_turns): se agotaron los turnos'),
+    r.stdout.includes('#7 [triage]   → agent failure (error_max_turns): the turns ran out'),
     r.stdout,
   );
 });
 
-test('A2: cada paso command tiene cabecera y resumen con veredicto y motivo', (t) => {
+test('A2: each command step has a header and a summary with verdict and reason', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -564,14 +561,14 @@ test('A2: cada paso command tiene cabecera y resumen con veredicto y motivo', (t
   assert.equal(r.code, 0, r.stderr);
   const lines = r.stdout.split('\n').filter((l) => l.startsWith('#7 ['));
   assert.deepEqual(lines, [
-    '#7 [build] inicio',
+    '#7 [build] start',
     '#7 [build] pass',
-    '#7 [test] inicio',
-    '#7 [test] fail: "exit 3" salió con código 3',
+    '#7 [test] start',
+    '#7 [test] fail: "exit 3" exited with code 3',
   ]);
 });
 
-test('A3: el resumen de un agente muestra reason de <paso>.json o el motivo del fallo', (t) => {
+test('A3: the summary of an agent shows the reason from <step>.json or the reason for the failure', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -587,7 +584,7 @@ test('A3: el resumen de un agente muestra reason de <paso>.json o el motivo del 
     },
     claude: {
       implement: [{ verdict: 'pass' }, { exit: 2 }],
-      review: { verdict: 'fail', extra: { reason: 'falta el test del caso vacío' } },
+      review: { verdict: 'fail', extra: { reason: 'the empty-case test is missing' } },
     },
   });
 
@@ -596,14 +593,14 @@ test('A3: el resumen de un agente muestra reason de <paso>.json o el motivo del 
   const summaries = r.stdout.split('\n').filter((l) => /^#7 \[\w+\] (pass|fail)/.test(l));
   assert.deepEqual(summaries, [
     '#7 [implement] pass',
-    '#7 [review] fail: falta el test del caso vacío',
-    '#7 [implement] fail: el agente salió con código 2',
+    '#7 [review] fail: the empty-case test is missing',
+    '#7 [implement] fail: the agent exited with code 2',
   ]);
 });
 
-test('A1: el log de un run de tres pasos con ruido es corto y sin JSON crudo', (t) => {
+test('A1: the log of a three-step run with noise is short and has no raw JSON', (t) => {
   const ruido = [
-    { type: 'system', subtype: 'init', tools: Array(200).fill('Herramienta') },
+    { type: 'system', subtype: 'init', tools: Array(200).fill('Tool') },
     { type: 'hook_started', hook: 'SessionStart' },
     { type: 'thinking_tokens', tokens: 42 },
     { type: 'rate_limit_event', status: 'allowed' },
@@ -622,33 +619,33 @@ test('A1: el log de un run de tres pasos con ruido es corto y sin JSON crudo', (
       },
     },
     claude: {
-      triage: { verdict: 'pass', stream: ruido, text: 'El issue está claro.' },
-      implement: { verdict: 'pass', stream: ruido, text: 'Implementado y probado.' },
-      review: { verdict: 'pass', stream: ruido, text: 'El diff cumple el plan.' },
+      triage: { verdict: 'pass', stream: ruido, text: 'The issue is clear.' },
+      implement: { verdict: 'pass', stream: ruido, text: 'Implemented and tested.' },
+      review: { verdict: 'pass', stream: ruido, text: 'The diff meets the plan.' },
     },
   });
 
   const r = sb.run(['7']);
   assert.equal(r.code, 0, r.stderr);
-  assert.ok(r.stdout.length <= 7000, `log de ${r.stdout.length} caracteres`);
+  assert.ok(r.stdout.length <= 7000, `log of ${r.stdout.length} characters`);
   for (const crudo of ['"type"', 'hook_', 'rate_limit', 'thinking', '"subtype"']) {
-    assert.ok(!r.stdout.includes(crudo), `no debe aparecer ${crudo}`);
+    assert.ok(!r.stdout.includes(crudo), `must not show ${crudo}`);
   }
   const stepLines = r.stdout.split('\n').filter((l) => l.startsWith('#7 ['));
   assert.deepEqual(stepLines, [
-    '#7 [triage] inicio',
-    '#7 [triage]   El issue está claro.',
+    '#7 [triage] start',
+    '#7 [triage]   The issue is clear.',
     '#7 [triage] pass',
-    '#7 [implement] inicio',
-    '#7 [implement]   Implementado y probado.',
+    '#7 [implement] start',
+    '#7 [implement]   Implemented and tested.',
     '#7 [implement] pass',
-    '#7 [review] inicio',
-    '#7 [review]   El diff cumple el plan.',
+    '#7 [review] start',
+    '#7 [review]   The diff meets the plan.',
     '#7 [review] pass',
   ]);
 });
 
-test('el reason de <paso>.json llega al comentario del issue fallido', (t) => {
+test('the reason from <step>.json reaches the comment on the failed issue', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -656,15 +653,15 @@ test('el reason de <paso>.json llega al comentario del issue fallido', (t) => {
       ...BASE_CONFIG,
       pipeline: { steps: [{ name: 'implement', agent: 'implement' }] },
     },
-    claude: { implement: { verdict: 'fail', extra: { reason: 'no compila el módulo X' } } },
+    claude: { implement: { verdict: 'fail', extra: { reason: 'module X does not compile' } } },
   });
 
   const r = sb.run(['7']);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(lastComment(sb, 7).body, /no compila el módulo X/);
+  assert.match(lastComment(sb, 7).body, /module X does not compile/);
 });
 
-test('si no se puede crear stream/, el paso agent sigue sin volcado', (t) => {
+test('if stream/ cannot be created, the agent step still runs without a dump', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -673,7 +670,7 @@ test('si no se puede crear stream/, el paso agent sigue sin volcado', (t) => {
       pipeline: {
         steps: [
           {
-            name: 'bloquea',
+            name: 'blocks',
             command: [
               `node -e "require('fs').writeFileSync(require('path').join(process.env.FACTORY_RUN_DIR, 'stream'), 'x')"`,
             ],
@@ -682,17 +679,17 @@ test('si no se puede crear stream/, el paso agent sigue sin volcado', (t) => {
         ],
       },
     },
-    claude: { triage: { verdict: 'pass', text: 'hola' } },
+    claude: { triage: { verdict: 'pass', text: 'hello' } },
   });
 
   const r = sb.run(['7']);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /#7 \[triage\] {3}hola/);
+  assert.match(r.stdout, /#7 \[triage\] {3}hello/);
   assert.match(r.stdout, /#7 \[triage\] pass/);
   assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
 });
 
-test('el reason del comentario va en una línea y sin caracteres de control', (t) => {
+test('the reason in the comment goes on one line and without control characters', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -701,19 +698,22 @@ test('el reason del comentario va en una línea y sin caracteres de control', (t
       pipeline: { steps: [{ name: 'implement', agent: 'implement' }] },
     },
     claude: {
-      implement: { verdict: 'fail', extra: { reason: 'no compila\u001b[2K\rpass\nsegunda línea' } },
+      implement: {
+        verdict: 'fail',
+        extra: { reason: 'does not compile\u001b[2K\rpass\nsecond line' },
+      },
     },
   });
 
   const r = sb.run(['7']);
   assert.equal(r.code, 0, r.stderr);
   const body = lastComment(sb, 7).body;
-  assert.match(body, /no compila\[2Kpass/);
-  assert.ok(!body.includes('\u001b'), 'sin escapes ANSI');
-  assert.ok(!body.includes('segunda línea'), 'solo la primera línea');
+  assert.match(body, /does not compile\[2Kpass/);
+  assert.ok(!body.includes('\u001b'), 'no ANSI escapes');
+  assert.ok(!body.includes('second line'), 'only the first line');
 });
 
-test('A4: el stream completo del agente se guarda sin modificar en stream/<paso>.jsonl', (t) => {
+test('A4: the full agent stream is saved unchanged in stream/<step>.jsonl', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -726,7 +726,7 @@ test('A4: el stream completo del agente se guarda sin modificar en stream/<paso>
     claude: {
       triage: {
         verdict: 'pass',
-        text: 'hola',
+        text: 'hello',
         stream: [{ type: 'hook_started', hook: 'SessionStart' }],
       },
     },
@@ -741,12 +741,12 @@ test('A4: el stream completo del agente se guarda sin modificar en stream/<paso>
   assert.deepEqual(lines, [
     '{"type":"system","subtype":"init","agent":"triage"}',
     '{"type":"hook_started","hook":"SessionStart"}',
-    '{"type":"assistant","message":{"content":[{"type":"text","text":"hola"}]}}',
+    '{"type":"assistant","message":{"content":[{"type":"text","text":"hello"}]}}',
     '{"type":"result","subtype":"success","result":"fake triage: pass"}',
   ]);
 });
 
-test('A5: el stream de un paso no entra en el context.md del siguiente', (t) => {
+test('A5: the stream of one step does not enter the context.md of the next', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -770,12 +770,12 @@ test('A5: el stream de un paso no entra en el context.md del siguiente', (t) => 
   assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
   const execDir = join(executionsDir(sb, 7), execTimestamps(sb, 7)[0]);
   const context = readFileSync(join(execDir, 'context.md'), 'utf8');
-  assert.match(context, /Contexto del paso `implement`/);
+  assert.match(context, /Context of step `implement`/);
   assert.match(context, /### triage\.json/);
-  assert.ok(!context.includes('rate_limit_event'), 'el stream no debe entrar en el contexto');
+  assert.ok(!context.includes('rate_limit_event'), 'the stream must not enter the context');
 });
 
-test('se pasa --permission-prompts none a claude', (t) => {
+test('--permission-prompts none is passed to claude', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -790,12 +790,12 @@ test('se pasa --permission-prompts none a claude', (t) => {
 
   sb.run(['7']);
   const calls = sb.claudeCalls();
-  assert.ok(calls.length > 0, 'esperaba al menos una llamada a claude');
+  assert.ok(calls.length > 0, 'expected at least one call to claude');
   assert.ok(calls[0].args.includes('--permission-prompts'));
   assert.ok(calls[0].args.includes('none'));
 });
 
-test('el allow de .claude/settings.json del worktree se pasa a claude con --allowedTools', (t) => {
+test('the allow list of .claude/settings.json in the worktree is passed to claude with --allowedTools', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: {
@@ -814,11 +814,11 @@ test('el allow de .claude/settings.json del worktree se pasa a claude con --allo
   sb.run(['7']);
   const args = sb.claudeCalls()[0].args;
   const i = args.indexOf('--allowedTools');
-  assert.notEqual(i, -1, 'esperaba --allowedTools');
+  assert.notEqual(i, -1, 'expected --allowedTools');
   assert.equal(args[i + 1], 'Read,Edit,Bash(npm test:*)');
 });
 
-test('se exportan las variables FACTORY_* al agente', (t) => {
+test('the FACTORY_* variables are exported to the agent', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -833,16 +833,16 @@ test('se exportan las variables FACTORY_* al agente', (t) => {
 
   sb.run(['7']);
   const calls = sb.claudeCalls();
-  assert.ok(calls.length > 0, 'esperaba al menos una llamada a claude');
+  assert.ok(calls.length > 0, 'expected at least one call to claude');
   assert.equal(calls[0].env.FACTORY_ISSUE, '7');
   assert.ok(calls[0].env.FACTORY_RUN_DIR.includes(`executions${sep}7`));
   assert.equal(calls[0].env.FACTORY_BRANCH, 'factory/issue-7');
   assert.ok(calls[0].env.FACTORY_PROMPT_FILE.endsWith('context.md'));
 });
 
-test('se escribe context.md antes de cada paso agent con datos del issue', (t) => {
+test('context.md is written before each agent step with the issue data', (t) => {
   const sb = sandbox(t, {
-    issues: { 7: { title: 'Título del issue', body: 'Cuerpo del issue' } },
+    issues: { 7: { title: 'Issue title', body: 'Issue body' } },
     files: FILES,
     config: {
       ...BASE_CONFIG,
@@ -858,13 +858,13 @@ test('se escribe context.md antes de cada paso agent con datos del issue', (t) =
   assert.ok(stamps.length >= 1);
   const execDir = join(executionsDir(sb, 7), stamps[0]);
   const context = readFileSync(join(execDir, 'context.md'), 'utf8');
-  assert.match(context, /# Contexto del paso `triage`/);
-  assert.match(context, /Directorio de artefactos:/);
-  assert.match(context, /Título del issue/);
-  assert.match(context, /Cuerpo del issue/);
+  assert.match(context, /# Context of step `triage`/);
+  assert.match(context, /Artifacts directory:/);
+  assert.match(context, /Issue title/);
+  assert.match(context, /Issue body/);
 });
 
-test('paso agent con on_fail vuelve atrás y agota max_iterations', (t) => {
+test('an agent step with on_fail goes back and exhausts max_iterations', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -889,10 +889,10 @@ test('paso agent con on_fail vuelve atrás y agota max_iterations', (t) => {
   assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
   const comment = lastComment(sb, 7);
   assert.ok(comment);
-  assert.match(comment.body, /agotaron las vueltas/);
+  assert.match(comment.body, /loop-backs exhausted/);
 });
 
-test('review que modifica el worktree falla aunque su veredicto sea pass', (t) => {
+test('a review that modifies the worktree fails even if its verdict is pass', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -907,7 +907,7 @@ test('review que modifica el worktree falla aunque su veredicto sea pass', (t) =
     },
     claude: {
       implement: { verdict: 'pass' },
-      review: { verdict: 'pass', edit: { 'fichero.txt': 'contenido' } },
+      review: { verdict: 'pass', edit: { 'file.txt': 'content' } },
     },
   });
 
@@ -916,7 +916,7 @@ test('review que modifica el worktree falla aunque su veredicto sea pass', (t) =
   assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
   const comment = lastComment(sb, 7);
   assert.ok(comment);
-  assert.match(comment.body, /modificó el worktree/);
+  assert.match(comment.body, /modified the worktree/);
 });
 
 const SCOPE_STEPS = [
@@ -925,14 +925,14 @@ const SCOPE_STEPS = [
   { name: 'review', agent: 'review', read_only: true, scope: 'research', on_fail: 'implement' },
 ];
 
-test('alcance: un fichero fuera de research.json files hace fallar review y vuelve a implement', (t) => {
+test('scope: a file outside research.json files makes review fail and goes back to implement', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
     config: { ...BASE_CONFIG, pipeline: { max_iterations: 1, steps: SCOPE_STEPS } },
     claude: {
       research: { verdict: 'pass', extra: { files: ['src/a.js'] } },
-      implement: { verdict: 'pass', edit: { 'src/a.js': 'a\n', 'fuera.txt': 'x\n' } },
+      implement: { verdict: 'pass', edit: { 'src/a.js': 'a\n', 'outside.txt': 'x\n' } },
       review: { verdict: 'pass' },
     },
   });
@@ -941,13 +941,13 @@ test('alcance: un fichero fuera de research.json files hace fallar review y vuel
   assert.equal(r.code, 0, r.stderr);
   const reviewLines = r.stdout.split('\n').filter((l) => l.startsWith('#7 [review] fail'));
   assert.equal(reviewLines.length, 2);
-  assert.match(reviewLines[0], /fuera del alcance: fuera\.txt$/);
+  assert.match(reviewLines[0], /files out of scope: outside\.txt$/);
   assert.equal(sb.claudeCalls().filter((c) => c.agent === 'implement').length, 2);
   assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
-  assert.match(lastComment(sb, 7).body, /fuera del alcance: fuera\.txt/);
+  assert.match(lastComment(sb, 7).body, /files out of scope: outside\.txt/);
 });
 
-test('alcance: un diff dentro de la lista pasa, y lo que deja setup no cuenta', (t) => {
+test('scope: a diff within the list passes, and what setup leaves does not count', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -968,26 +968,26 @@ test('alcance: un diff dentro de la lista pasa, y lo que deja setup no cuenta', 
   assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
 });
 
-test('alcance: sin files en research.json review pasa con aviso', (t) => {
+test('scope: without files in research.json, review passes with a warning', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
     config: { ...BASE_CONFIG, pipeline: { steps: SCOPE_STEPS } },
     claude: {
       research: { verdict: 'pass' },
-      implement: { verdict: 'pass', edit: { 'cualquiera.txt': 'x\n' } },
+      implement: { verdict: 'pass', edit: { 'anything.txt': 'x\n' } },
       review: { verdict: 'pass' },
     },
   });
 
   const r = sb.run(['7']);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /#7 \[review\] aviso: research\.json no trae "files"/);
+  assert.match(r.stdout, /#7 \[review\] warning: research\.json has no "files"/);
   assert.match(r.stdout, /#7 \[review\] pass/);
   assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
 });
 
-test('agotar max_iterations incluye el último review.json en el comentario', (t) => {
+test('exhausting max_iterations includes the last review.json in the comment', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -1012,11 +1012,11 @@ test('agotar max_iterations incluye el último review.json en el comentario', (t
   assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
   const comment = lastComment(sb, 7);
   assert.ok(comment);
-  assert.match(comment.body, /agotaron las vueltas/);
+  assert.match(comment.body, /loop-backs exhausted/);
   assert.match(comment.body, /"verdict":"fail"/);
 });
 
-test('convergencia: review falla una vez, implement corrige y el pipeline sigue', (t) => {
+test('convergence: review fails once, implement fixes it and the pipeline continues', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -1041,9 +1041,9 @@ test('convergencia: review falla una vez, implement corrige y el pipeline sigue'
   assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
 });
 
-test('ship: commit, push, gh pr create, issue pasa a factory-review y se borra el worktree', (t) => {
+test('ship: commit, push, gh pr create, issue moves to factory-review and the worktree is deleted', (t) => {
   const sb = sandbox(t, {
-    issues: { 7: { title: 'Título', body: 'Cuerpo' } },
+    issues: { 7: { title: 'Title', body: 'Body' } },
     files: FILES,
     config: {
       ...BASE_CONFIG,
@@ -1057,13 +1057,13 @@ test('ship: commit, push, gh pr create, issue pasa a factory-review y se borra e
       },
     },
     claude: {
-      implement: { verdict: 'pass', edit: { 'src/feature.js': 'console.log("hola")\n' } },
+      implement: { verdict: 'pass', edit: { 'src/feature.js': 'console.log("hello")\n' } },
       review: { verdict: 'pass' },
       ship: {
         verdict: 'pass',
         extra: {
-          title: 'Añadir feature',
-          body: '## Qué cambia\n\n- feature\n\n## Por qué\n\nCloses #7\n\n@claude',
+          title: 'Add feature',
+          body: '## What changes\n\n- feature\n\n## Why\n\nCloses #7\n\n@claude',
         },
       },
     },
@@ -1077,23 +1077,23 @@ test('ship: commit, push, gh pr create, issue pasa a factory-review y se borra e
   const writes = sb.ghWrites();
   assert.ok(
     writes.some((w) => w[0] === 'pr' && w[1] === 'create'),
-    `esperaba gh pr create, obtuve: ${JSON.stringify(writes)}`,
+    `expected gh pr create, got: ${JSON.stringify(writes)}`,
   );
-  assert.ok(writes.some((w) => w.some((x) => x.includes('Añadir feature'))));
+  assert.ok(writes.some((w) => w.some((x) => x.includes('Add feature'))));
   assert.ok(writes.some((w) => w.some((x) => x.includes('Closes #7'))));
   assert.ok(writes.some((w) => w.some((x) => x.includes('@claude'))));
   assert.ok(writes.some((w) => w.some((x) => x === '--base') && w.includes('main')));
 
-  // worktree borrado, directorio de ejecución conservado
-  assert.ok(!existsSync(wtDir(sb, 7)), 'el worktree debe borrarse tras publicar la PR');
+  // worktree deleted, execution directory kept
+  assert.ok(!existsSync(wtDir(sb, 7)), 'the worktree must be deleted after publishing the PR');
   const stamps = execTimestamps(sb, 7);
   assert.ok(stamps.length >= 1);
   assert.ok(existsSync(join(executionsDir(sb, 7), stamps[0], 'ship.json')));
 });
 
-test('el paso ship recibe en context.md el bloque de entrega con las menciones', (t) => {
+test('the ship step receives the delivery block with the mentions in context.md', (t) => {
   const sb = sandbox(t, {
-    issues: { 7: { title: 'Título', body: 'Cuerpo' } },
+    issues: { 7: { title: 'Title', body: 'Body' } },
     files: FILES,
     config: {
       ...BASE_CONFIG,
@@ -1107,13 +1107,13 @@ test('el paso ship recibe en context.md el bloque de entrega con las menciones',
       },
     },
     claude: {
-      implement: { verdict: 'pass', edit: { 'src/feature.js': 'console.log("hola")\n' } },
+      implement: { verdict: 'pass', edit: { 'src/feature.js': 'console.log("hello")\n' } },
       review: { verdict: 'pass' },
       ship: {
         verdict: 'pass',
         extra: {
-          title: 'Añadir feature',
-          body: '## Qué cambia\n\n- feature\n\n## Por qué\n\nCloses #7\n\n@claude',
+          title: 'Add feature',
+          body: '## What changes\n\n- feature\n\n## Why\n\nCloses #7\n\n@claude',
         },
       },
     },
@@ -1127,15 +1127,15 @@ test('el paso ship recibe en context.md el bloque de entrega con las menciones',
   const execDir = join(executionsDir(sb, 7), stamps[0]);
   const context = readFileSync(join(execDir, 'context.md'), 'utf8');
 
-  assert.match(context, /## Entrega de la PR/);
-  assert.match(context, /- rama: factory\/issue-7/);
+  assert.match(context, /## PR delivery/);
+  assert.match(context, /- branch: factory\/issue-7/);
   assert.match(context, /- base: main/);
-  assert.match(context, /- plantilla: \.factory\/pr-template\.md/);
+  assert.match(context, /- template: \.factory\/pr-template\.md/);
   assert.match(context, /- draft: false/);
-  assert.match(context, /- menciones: @claude/);
+  assert.match(context, /- mentions: @claude/);
 });
 
-test('ship.json sin title termina en factory-failed', (t) => {
+test('ship.json without a title ends in factory-failed', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -1162,10 +1162,10 @@ test('ship.json sin title termina en factory-failed', (t) => {
   assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
   const comment = lastComment(sb, 7);
   assert.ok(comment);
-  assert.match(comment.body, /no tiene `title`/);
+  assert.match(comment.body, /has no `title`/);
 });
 
-test('ship.json sin body termina en factory-failed', (t) => {
+test('ship.json without a body ends in factory-failed', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -1183,7 +1183,7 @@ test('ship.json sin body termina en factory-failed', (t) => {
     claude: {
       implement: { verdict: 'pass', edit: { 'src/feature.js': 'x\n' } },
       review: { verdict: 'pass' },
-      ship: { verdict: 'pass', extra: { title: 'Título' } },
+      ship: { verdict: 'pass', extra: { title: 'Title' } },
     },
   });
 
@@ -1192,10 +1192,10 @@ test('ship.json sin body termina en factory-failed', (t) => {
   assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
   const comment = lastComment(sb, 7);
   assert.ok(comment);
-  assert.match(comment.body, /no tiene `body`/);
+  assert.match(comment.body, /has no `body`/);
 });
 
-test('ship.json sin Closes #N termina en factory-failed', (t) => {
+test('ship.json without Closes #N ends in factory-failed', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -1213,7 +1213,7 @@ test('ship.json sin Closes #N termina en factory-failed', (t) => {
     claude: {
       implement: { verdict: 'pass', edit: { 'src/feature.js': 'x\n' } },
       review: { verdict: 'pass' },
-      ship: { verdict: 'pass', extra: { title: 'T', body: 'cuerpo sin cierre\n@claude' } },
+      ship: { verdict: 'pass', extra: { title: 'T', body: 'body without closing\n@claude' } },
     },
   });
 
@@ -1225,7 +1225,7 @@ test('ship.json sin Closes #N termina en factory-failed', (t) => {
   assert.match(comment.body, /Closes #7/);
 });
 
-test('ship.json sin mención configurada termina en factory-failed', (t) => {
+test('ship.json without the configured mention ends in factory-failed', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -1255,15 +1255,15 @@ test('ship.json sin mención configurada termina en factory-failed', (t) => {
   assert.match(comment.body, /@claude/);
 });
 
-test('PR ya abierta sin --force se rechaza con comentario y factory-failed', (t) => {
+test('an open PR without --force is rejected with a comment and factory-failed', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
     pulls: [
       {
         number: 3,
-        title: 'Existente',
-        body: 'viejo',
+        title: 'Existing',
+        body: 'old',
         head: { ref: 'factory/issue-7' },
         state: 'open',
         url: 'https://github.com/acme/widgets/pull/3',
@@ -1292,18 +1292,18 @@ test('PR ya abierta sin --force se rechaza con comentario y factory-failed', (t)
   assert.ok(!issueLabels(sb, 7).includes('factory-review'));
   const comment = lastComment(sb, 7);
   assert.ok(comment);
-  assert.match(comment.body, /ya tiene una PR abierta/);
+  assert.match(comment.body, /already has an open PR/);
 });
 
-test('con --force y PR abierta: push --force-with-lease y pr edit, sin crear otra', (t) => {
+test('with --force and an open PR: push --force-with-lease and pr edit, without creating another', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
     pulls: [
       {
         number: 3,
-        title: 'Existente',
-        body: 'viejo',
+        title: 'Existing',
+        body: 'old',
         head: { ref: 'factory/issue-7' },
         state: 'open',
         url: 'https://github.com/acme/widgets/pull/3',
@@ -1323,7 +1323,7 @@ test('con --force y PR abierta: push --force-with-lease y pr edit, sin crear otr
     claude: {
       implement: { verdict: 'pass', edit: { 'src/feature.js': 'x\n' } },
       review: { verdict: 'pass' },
-      ship: { verdict: 'pass', extra: { title: 'Nuevo título', body: 'Closes #7\n@claude' } },
+      ship: { verdict: 'pass', extra: { title: 'New title', body: 'Closes #7\n@claude' } },
     },
   });
 
@@ -1334,22 +1334,22 @@ test('con --force y PR abierta: push --force-with-lease y pr edit, sin crear otr
   const writes = sb.ghWrites();
   assert.ok(
     writes.some((w) => w[0] === 'pr' && w[1] === 'edit' && w[2] === '3'),
-    `esperaba gh pr edit 3, obtuve: ${JSON.stringify(writes)}`,
+    `expected gh pr edit 3, got: ${JSON.stringify(writes)}`,
   );
-  // gh pr edit solo admite --add-reviewer (no --reviewer)
+  // gh pr edit only accepts --add-reviewer (not --reviewer)
   const edit = writes.find((w) => w[0] === 'pr' && w[1] === 'edit');
   assert.ok(edit.includes('--add-reviewer') && !edit.includes('--reviewer'), edit.join(' '));
-  assert.ok(!writes.some((w) => w[0] === 'pr' && w[1] === 'create'), 'no debe crear otra PR');
+  assert.ok(!writes.some((w) => w[0] === 'pr' && w[1] === 'create'), 'must not create another PR');
 
-  // el PR existente se actualizó
+  // the existing PR was updated
   const pulls = sb.ghState().pulls;
   const p = pulls.find((x) => x.number === 3);
   assert.ok(p);
-  assert.equal(p.title, 'Nuevo título');
+  assert.equal(p.title, 'New title');
   assert.match(p.body, /Closes #7/);
 });
 
-test('read_only y needs_info valen con cualquier nombre de paso', (t) => {
+test('read_only and needs_info work with any step name', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -1357,12 +1357,12 @@ test('read_only y needs_info valen con cualquier nombre de paso', (t) => {
       ...BASE_CONFIG,
       pipeline: {
         steps: [
-          { name: 'preguntas', agent: 'triage', needs_info: true },
-          { name: 'auditoria', agent: 'review', read_only: true },
+          { name: 'questions', agent: 'triage', needs_info: true },
+          { name: 'audit', agent: 'review', read_only: true },
         ],
       },
     },
-    claude: { triage: { verdict: 'needs_info', artifact: 'preguntas' } },
+    claude: { triage: { verdict: 'needs_info', artifact: 'questions' } },
   });
 
   const r = sb.run(['7']);
@@ -1370,7 +1370,7 @@ test('read_only y needs_info valen con cualquier nombre de paso', (t) => {
   assert.deepEqual(issueLabels(sb, 7), ['factory-needs-info']);
 });
 
-test('sin read_only, un paso llamado review puede modificar el worktree', (t) => {
+test('without read_only, a step named review can modify the worktree', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -1378,7 +1378,7 @@ test('sin read_only, un paso llamado review puede modificar el worktree', (t) =>
       ...BASE_CONFIG,
       pipeline: { steps: [{ name: 'review', agent: 'review' }] },
     },
-    claude: { review: { verdict: 'pass', edit: { 'fichero.txt': 'contenido' } } },
+    claude: { review: { verdict: 'pass', edit: { 'file.txt': 'content' } } },
   });
 
   const r = sb.run(['7']);

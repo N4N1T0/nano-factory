@@ -1,16 +1,16 @@
-# Avisos de licencia de las skills
+# Licence notices for the skills
 
-Las skills de esta carpeta vienen del repositorio https://github.com/mattpocock/skills, con licencia MIT. Se copian sin modificar, salvo la fuente indicada abajo, y conservan el aviso de copyright de su autor.
+The skills in this folder come from https://github.com/mattpocock/skills, under the MIT licence. They are copied unchanged, apart from the source given below, and keep their author's copyright notice.
 
-| Skill | Ruta en el origen |
+| Skill | Path in the source |
 | --- | --- |
 | `code-review` | `skills/engineering/code-review` |
 | `research` | `skills/engineering/research` |
 | `implement` | `skills/engineering/implement` |
 | `tdd` | `skills/engineering/tdd` |
-| `pr` | `skills/engineering/pr` (su `CREDITS.md` atribuye parte del contenido a `show-me`, de Dex Horthy) |
+| `pr` | `skills/engineering/pr` (its `CREDITS.md` attributes part of the content to `show-me`, by Dex Horthy) |
 
-## Licencia
+## Licence
 
 MIT License
 

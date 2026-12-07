@@ -15,7 +15,7 @@ const pr = (number, { mergedHoursAgo, state = 'closed' } = {}) => ({
   url: `https://github.com/acme/widgets/pull/${number}`,
 });
 
-// Un issue con worktree, rama local y rama en origin, como deja una ejecución que terminó bien.
+// An issue with a worktree, a local branch and a branch on origin, as left by a run that finished well.
 function ejecucionTerminada(sb, n = 7) {
   sb.git(
     'worktree',
@@ -35,7 +35,7 @@ const ramaRemota = (sb, n = 7) =>
 
 const CFG = (cleanup) => ({ repo: 'acme/widgets', cleanup });
 
-test('cleanup --dry-run lista lo que borraría y no toca nada', (t) => {
+test('cleanup --dry-run lists what it would delete and touches nothing', (t) => {
   const sb = sandbox(t, {
     config: CFG({ enabled: true, after_hours: 24 }),
     pulls: [pr(7, { mergedHoursAgo: 48, state: 'closed' })],
@@ -45,17 +45,17 @@ test('cleanup --dry-run lista lo que borraría y no toca nada', (t) => {
   const r = sb.run(['cleanup', '--dry-run']);
 
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /\[limpieza dry-run\] #7: borraría el worktree/);
-  assert.match(r.stdout, /\[limpieza dry-run\] #7: borraría la rama local factory\/issue-7/);
-  assert.match(r.stdout, /\[limpieza dry-run\] #7: borraría la rama remota factory\/issue-7/);
-  assert.match(r.stdout, /resumen: worktrees 1, ramas locales 1, ramas remotas 1/);
+  assert.match(r.stdout, /\[cleanup dry-run\] #7: would delete worktree/);
+  assert.match(r.stdout, /\[cleanup dry-run\] #7: would delete local branch factory\/issue-7/);
+  assert.match(r.stdout, /\[cleanup dry-run\] #7: would delete remote branch factory\/issue-7/);
+  assert.match(r.stdout, /summary: worktrees 1, local branches 1, remote branches 1/);
   assert.notEqual(ramaLocal(sb), '');
   assert.notEqual(ramaRemota(sb), '');
   assert.ok(existsSync(join(sb.repo, '.factory', 'work', 'issue-7')));
   assert.deepEqual(sb.ghWrites(), []);
 });
 
-test('cleanup borra worktree, rama local y rama remota de una PR mergeada hace más de after_hours', (t) => {
+test('cleanup deletes the worktree, local branch and remote branch of a PR merged more than after_hours ago', (t) => {
   const sb = sandbox(t, {
     config: CFG({ enabled: true, after_hours: 24 }),
     pulls: [pr(7, { mergedHoursAgo: 48 })],
@@ -65,15 +65,15 @@ test('cleanup borra worktree, rama local y rama remota de una PR mergeada hace m
   const r = sb.run(['cleanup']);
 
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /worktree borrado/);
-  assert.match(r.stdout, /rama local factory\/issue-7 borrada/);
-  assert.match(r.stdout, /rama remota factory\/issue-7 borrada/);
+  assert.match(r.stdout, /worktree deleted/);
+  assert.match(r.stdout, /local branch factory\/issue-7 deleted/);
+  assert.match(r.stdout, /remote branch factory\/issue-7 deleted/);
   assert.ok(!existsSync(join(sb.repo, '.factory', 'work', 'issue-7')));
   assert.equal(ramaLocal(sb), '');
   assert.equal(ramaRemota(sb), '');
 });
 
-test('una PR mergeada hace menos de after_hours no se toca', (t) => {
+test('a PR merged less than after_hours ago is not touched', (t) => {
   const sb = sandbox(t, {
     config: CFG({ enabled: true, after_hours: 24 }),
     pulls: [pr(7, { mergedHoursAgo: 1 })],
@@ -88,7 +88,7 @@ test('una PR mergeada hace menos de after_hours no se toca', (t) => {
   assert.notEqual(ramaRemota(sb), '');
 });
 
-test('una PR cerrada sin merge no se toca nunca', (t) => {
+test('a closed PR without a merge is never touched', (t) => {
   const sb = sandbox(t, {
     config: CFG({ enabled: true, after_hours: 0 }),
     pulls: [pr(7, { state: 'closed' })],
@@ -103,7 +103,7 @@ test('una PR cerrada sin merge no se toca nunca', (t) => {
   assert.notEqual(ramaRemota(sb), '');
 });
 
-test('con worktrees: false el worktree se conserva y la rama local no se borra en su uso', (t) => {
+test('with worktrees: false the worktree is kept and the local branch is not deleted while in use', (t) => {
   const sb = sandbox(t, {
     config: CFG({ enabled: true, after_hours: 0, worktrees: false }),
     pulls: [pr(7, { mergedHoursAgo: 48 })],
@@ -114,13 +114,13 @@ test('con worktrees: false el worktree se conserva y la rama local no se borra e
 
   assert.equal(r.code, 0, r.stderr);
   assert.ok(existsSync(join(sb.repo, '.factory', 'work', 'issue-7')));
-  assert.match(r.stdout, /no se borra factory\/issue-7/);
+  assert.match(r.stdout, /could not delete factory\/issue-7/);
   assert.notEqual(ramaLocal(sb), '');
   assert.equal(ramaRemota(sb), '');
 });
 
-test('cleanup.after_hours negativo o una subopción no booleana se rechazan', (t) => {
-  const sb = sandbox(t, { config: CFG({ enabled: true, after_hours: -1, worktrees: 'si' }) });
+test('a negative cleanup.after_hours or a non-boolean sub-option is rejected', (t) => {
+  const sb = sandbox(t, { config: CFG({ enabled: true, after_hours: -1, worktrees: 'yes' }) });
 
   const r = sb.run(['cleanup']);
 

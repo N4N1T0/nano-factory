@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// CLI de nano-factory.
+// nano-factory CLI.
 
-import { limpiar } from '../src/cleanup.js';
+import { runCleanup } from '../src/cleanup.js';
 import { loadConfig } from '../src/config.js';
 import { runDaemon, startDaemon, stopDaemon } from '../src/daemon.js';
 import { dryRun } from '../src/dry.js';
@@ -9,11 +9,11 @@ import { init } from '../src/init.js';
 import { labelsCommand } from '../src/labels.js';
 import { runManual } from '../src/run.js';
 
-const USAGE = `Uso:
-  factory init [--harness claude|codex|custom] [--repo owner/repo] [--setup CMD,...] [--gates CMD,...] [--command PLANTILLA] [--agents DIR] [--skills DIR] [--force]
+const USAGE = `Usage:
+  factory init [--harness claude|codex|custom] [--repo owner/repo] [--setup CMD,...] [--gates CMD,...] [--command TEMPLATE] [--agents DIR] [--skills DIR] [--force]
   factory start | stop | run
-  factory <número> [--force]
-  factory <número> --dry-run
+  factory <number> [--force]
+  factory <number> --dry-run
   factory labels [--dry-run]
   factory cleanup [--dry-run]
   factory help`;
@@ -45,39 +45,38 @@ function parseArgs(argv) {
 }
 
 function initMensaje(r) {
-  const lineas = ['factory init listo. Quieres commitear:'];
-  if (r.configFile) lineas.push(`  - ${r.configFile}`);
-  for (const a of r.creados) lineas.push(`  - ${a}`);
-  for (const s of r.skills ?? []) lineas.push(`  - ${s}`);
-  if (r.settingsCreado) lineas.push(`  - ${r.settingsRuta}`);
-  if (r.templateCreado) lineas.push(`  - .factory/pr-template.md`);
-  if (r.gitignoreModificado) lineas.push(`  - .gitignore`);
-  if (r.gitattributesCreado) {
-    lineas.push(`  - .gitattributes`);
-    lineas.push(
-      'Aviso: .gitattributes no corrige ficheros que ya tengan CRLF en el repo. Si los hay: git add --renormalize . (en un commit aparte).',
+  const lines = ['factory init done. Files to commit:'];
+  if (r.configFile) lines.push(`  - ${r.configFile}`);
+  for (const a of r.created) lines.push(`  - ${a}`);
+  for (const s of r.skills ?? []) lines.push(`  - ${s}`);
+  if (r.settingsCreated) lines.push(`  - ${r.settingsPath}`);
+  if (r.templateCreated) lines.push(`  - .factory/pr-template.md`);
+  if (r.gitignoreModified) lines.push(`  - .gitignore`);
+  if (r.gitattributesCreated) {
+    lines.push(`  - .gitattributes`);
+    lines.push(
+      'Warning: .gitattributes does not fix files that already have CRLF in the repo. If there are any: git add --renormalize . (in a separate commit).',
     );
   }
-  if (lineas.length === 1) lineas[0] = 'factory init listo. No hay ficheros nuevos que commitear.';
+  if (lines.length === 1) lines[0] = 'factory init done. No new files to commit.';
   if (r.sinVerificar)
-    lineas.push(
-      `Aviso: harness ${r.harness} sin verificar; su comportamiento no está probado. Revísalo antes de confiar en él.`,
+    lines.push(
+      `Warning: harness ${r.harness} not verified; its behaviour is not tested. Review it before relying on it.`,
     );
-  if (r.difieren.length)
-    lineas.push(
-      `Difieren de la plantilla y no se han tocado (usa --force para regenerarlos): ${r.difieren.join(', ')}`,
+  if (r.differing.length)
+    lines.push(
+      `They differ from the template and were not touched (use --force to regenerate them): ${r.differing.join(', ')}`,
     );
-  if (r.omitidos.length)
-    lineas.push(
-      `Ya existían y no se han tocado (usa --force para sobrescribir): ${r.omitidos.join(', ')}`,
+  if (r.skipped.length)
+    lines.push(
+      `They already existed and were not touched (use --force to overwrite them): ${r.skipped.join(', ')}`,
     );
-  if (r.labelsCreados.length)
-    lineas.push(`Labels creados en GitHub: ${r.labelsCreados.join(', ')}`);
+  if (r.labelsCreated.length) lines.push(`Labels created on GitHub: ${r.labelsCreated.join(', ')}`);
   if (r.labelsError)
-    lineas.push(`No se pudieron crear los labels (${r.labelsError}). Ejecuta \`factory labels\`.`);
-  lineas.push('');
-  lineas.push('Luego ejecuta `factory start` para arrancar el daemon.');
-  return lineas.join('\n');
+    lines.push(`Could not create the labels (${r.labelsError}). Run \`factory labels\`.`);
+  lines.push('');
+  lines.push('Then run `factory start` to start the daemon.');
+  return lines.join('\n');
 }
 
 async function main(argv) {
@@ -89,7 +88,7 @@ async function main(argv) {
   }
 
   if (NOT_YET.has(command)) {
-    console.error(`\`factory ${command}\` aún no está implementado.`);
+    console.error(`\`factory ${command}\` is not implemented yet.`);
     return 1;
   }
 
@@ -99,7 +98,7 @@ async function main(argv) {
     const unknown = [...flags].filter((f) => f !== 'help');
     if (unknown.length || rest.length) {
       console.error(
-        `Argumentos no válidos: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
+        `Invalid arguments: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
       );
       return 1;
     }
@@ -111,7 +110,7 @@ async function main(argv) {
     const unknown = [...flags].filter((f) => f !== 'help');
     if (unknown.length || rest.length) {
       console.error(
-        `Argumentos no válidos: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
+        `Invalid arguments: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
       );
       return 1;
     }
@@ -122,7 +121,7 @@ async function main(argv) {
     const unknown = [...flags].filter((f) => f !== 'help');
     if (unknown.length || rest.length) {
       console.error(
-        `Argumentos no válidos: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
+        `Invalid arguments: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
       );
       return 1;
     }
@@ -135,7 +134,7 @@ async function main(argv) {
     const unknown = [...flags].filter((f) => f !== 'dry-run');
     if (unknown.length || rest.length) {
       console.error(
-        `Argumentos no válidos: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
+        `Invalid arguments: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
       );
       return 1;
     }
@@ -148,13 +147,13 @@ async function main(argv) {
     const unknown = [...flags].filter((f) => f !== 'dry-run');
     if (unknown.length || rest.length) {
       console.error(
-        `Argumentos no válidos: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
+        `Invalid arguments: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
       );
       return 1;
     }
     try {
-      // Manual: funciona aunque `cleanup.enabled` esté a false; usa las subopciones de factory.yaml.
-      limpiar(loadConfig(cwd), { cwd, dryRun: flags.has('dry-run') });
+      // Manual: works even if `cleanup.enabled` is false; uses the sub-options from factory.yaml.
+      runCleanup(loadConfig(cwd), { cwd, dryRun: flags.has('dry-run') });
       return 0;
     } catch (err) {
       console.error(process.env.FACTORY_DEBUG ? err.stack : err.message);
@@ -179,12 +178,12 @@ async function main(argv) {
     );
     if (unknown.length || rest.length || flags.has('help')) {
       console.error(
-        `Argumentos no válidos: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
+        `Invalid arguments: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
       );
       return 1;
     }
     try {
-      const resultado = await init(cwd, {
+      const result = await init(cwd, {
         harness: flagValues.get('harness'),
         repo: flagValues.get('repo'),
         agentsDir: flagValues.get('agents'),
@@ -194,7 +193,7 @@ async function main(argv) {
         command: flagValues.get('command'),
         force: flags.has('force'),
       });
-      console.log(initMensaje(resultado));
+      console.log(initMensaje(result));
       return 0;
     } catch (err) {
       console.error(process.env.FACTORY_DEBUG ? err.stack : err.message);
@@ -207,7 +206,7 @@ async function main(argv) {
     const unknown = [...flags].filter((f) => !['dry-run', 'force'].includes(f));
     if (unknown.length || rest.length) {
       console.error(
-        `Argumentos no válidos: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
+        `Invalid arguments: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
       );
       return 1;
     }
@@ -217,7 +216,7 @@ async function main(argv) {
     }
     try {
       await runManual(config, number, { force: flags.has('force') });
-      console.log(`Factory del issue #${number} completada.`);
+      console.log(`Factory for issue #${number} completed.`);
       return 0;
     } catch (err) {
       console.error(process.env.FACTORY_DEBUG ? err.stack : err.message);
@@ -225,7 +224,7 @@ async function main(argv) {
     }
   }
 
-  console.error(`Comando desconocido: ${command}\n\n${USAGE}`);
+  console.error(`Unknown command: ${command}\n\n${USAGE}`);
   return 1;
 }
 

@@ -1,18 +1,18 @@
 #!/usr/bin/env node
-// `claude` falso para los tests. El guion (JSON en FAKE_CLAUDE_SCENARIO) dice
-// qué hace cada agente; cada invocación se registra en FAKE_CLAUDE_LOG.
+// Fake `claude` for the tests. The script (JSON in FAKE_CLAUDE_SCENARIO) says
+// what each agent does; every invocation is recorded in FAKE_CLAUDE_LOG.
 //
-// Guion: { "<agente>": acción | [acción, acción, ...] }   (lista: una por invocación)
-// Acción: {
-//   "verdict": "pass" | "fail" | "needs_info",   // escribe <artifact>.json
-//   "artifact": "review",                       // nombre del JSON (por defecto, el agente)
-//   "extra": { ... },                            // campos añadidos al JSON
-//   "missing": true,                             // no escribe el JSON
-//   "hang": true,                                // no termina nunca (timeout)
-//   "edit": { "ruta": "contenido" },             // escribe archivos en el cwd (worktree)
-//   "exit": 0,                                   // código de salida
-//   "stream": [ { ... }, ... ],                  // eventos stream-json extra, tal cual
-//   "text": "..."                                // texto final del agente (evento assistant)
+// Script: { "<agent>": action | [action, action, ...] }   (list: one per invocation)
+// Action: {
+//   "verdict": "pass" | "fail" | "needs_info",   // writes <artifact>.json
+//   "artifact": "review",                       // name of the JSON (default: the agent)
+//   "extra": { ... },                            // fields added to the JSON
+//   "missing": true,                             // does not write the JSON
+//   "hang": true,                                // never exits (timeout)
+//   "edit": { "path": "content" },               // writes files in the cwd (worktree)
+//   "exit": 0,                                   // exit code
+//   "stream": [ { ... }, ... ],                  // extra stream-json events, as is
+//   "text": "..."                                // final text of the agent (assistant event)
 // }
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -72,10 +72,10 @@ if (action.hang) {
     );
   }
   process.stdout.write(
-    `${JSON.stringify({ type: 'result', subtype: 'success', result: `fake ${agent}: ${action.verdict ?? 'sin veredicto'}` })}\n`,
+    `${JSON.stringify({ type: 'result', subtype: 'success', result: `fake ${agent}: ${action.verdict ?? 'no verdict'}` })}\n`,
   );
-  // No process.exit(): con stdout en pipe la escritura es asíncrona en Linux y el exit
-  // corta la salida a 64 KiB (la línea de 300 KB llegaba partida; ver A6).
+  // No process.exit(): with stdout in a pipe the write is asynchronous on Linux, and exit
+  // cuts the output at 64 KiB (the 300 KB line arrived split; see A6).
   process.exitCode = action.exit ?? 0;
 }
 

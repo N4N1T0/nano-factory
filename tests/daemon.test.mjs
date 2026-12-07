@@ -18,7 +18,7 @@ const FILES = {
   '.gitattributes': GITATTRIBUTES,
 };
 
-test('factory start con preflight fallido sale con 1 y no crea PID', (t) => {
+test('factory start with a failed preflight exits with 1 and creates no PID', (t) => {
   const sb = sandbox(t, {
     files: FILES,
     repo: { permissions: { push: false } },
@@ -31,7 +31,7 @@ test('factory start con preflight fallido sale con 1 y no crea PID', (t) => {
   assert.ok(!existsSync(join(sb.repo, '.factory', 'factory.log')));
 });
 
-test('factory start con preflight correcto crea PID y log', async (t) => {
+test('factory start with a correct preflight creates a PID and a log', async (t) => {
   const sb = sandbox(t, {
     files: FILES,
     config: {
@@ -46,15 +46,15 @@ test('factory start con preflight correcto crea PID y log', async (t) => {
     assert.equal(r.code, 0, r.stderr);
     assert.ok(existsSync(join(sb.repo, '.factory', 'factory.pid')));
     assert.ok(existsSync(join(sb.repo, '.factory', 'factory.log')));
-    assert.ok(pid > 0, `PID inválido: ${pid}`);
+    assert.ok(pid > 0, `invalid PID: ${pid}`);
   } finally {
-    // Se para aunque falle una aserción, y no se sigue hasta que el daemon ha muerto.
+    // Stopped even if an assertion fails, and nothing continues until the daemon has died.
     sb.run(['stop']);
     await esperarFin(pid);
   }
 });
 
-test('factory stop borra el PID y detiene el proceso', async (t) => {
+test('factory stop deletes the PID and stops the process', async (t) => {
   const sb = sandbox(t, {
     files: FILES,
     config: {
@@ -73,25 +73,25 @@ test('factory stop borra el PID y detiene el proceso', async (t) => {
     assert.equal(r2.code, 0, r2.stderr);
     assert.ok(!existsSync(join(sb.repo, '.factory', 'factory.pid')));
   } finally {
-    // Si una aserción falló antes del `stop`, el daemon sigue vivo: se para y se espera.
+    // If an assertion failed before `stop`, the daemon is still alive: stop it and wait.
     sb.run(['stop']);
     await esperarFin(pid);
   }
 });
 
-test('factory start sin PID previo: stop no falla', (t) => {
+test('factory stop without a previous PID fails', (t) => {
   const sb = sandbox(t, { files: FILES });
 
   const r = sb.run(['stop']);
   assert.equal(r.code, 1, r.stderr);
-  assert.match(r.stderr, /No hay PID de daemon guardado/);
+  assert.match(r.stderr, /No saved daemon PID/);
 });
 
 function comentarios(sb) {
   return (sb.ghState().issues[7].comments ?? []).map((c) => c.body);
 }
 
-test('el daemon rechaza un issue con PR abierta: factory-failed y comentario', async (t) => {
+test('the daemon rejects an issue with an open PR: factory-failed and a comment', async (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B', labels: [{ name: 'factory-ready' }] } },
     files: FILES,
@@ -114,7 +114,7 @@ test('el daemon rechaza un issue con PR abierta: factory-failed y comentario', a
   try {
     assert.equal(r.code, 0, r.stderr);
     for (let i = 0; i < 100; i++) {
-      if (comentarios(sb).some((b) => /ya tiene una PR abierta/.test(b))) break;
+      if (comentarios(sb).some((b) => /already has an open PR/.test(b))) break;
       await new Promise((ok) => setTimeout(ok, 200));
     }
     const issue = sb.ghState().issues[7];
@@ -122,7 +122,7 @@ test('el daemon rechaza un issue con PR abierta: factory-failed y comentario', a
       issue.labels.map((l) => l.name),
       ['factory-failed'],
     );
-    assert.ok(comentarios(sb).some((b) => /ya tiene una PR abierta/.test(b)));
+    assert.ok(comentarios(sb).some((b) => /already has an open PR/.test(b)));
   } finally {
     sb.run(['stop']);
     await esperarFin(pid);

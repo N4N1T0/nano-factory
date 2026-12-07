@@ -1,4 +1,4 @@
-// Operaciones de git de la factory: identidad fija, worktrees e índice temporal.
+// Factory git operations: fixed identity, worktrees and temporary index.
 
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -27,7 +27,7 @@ export function createWorktree(dir, branch, base) {
   return git(['worktree', 'add', dir, '-b', branch, base]);
 }
 
-// Mejor esfuerzo. git no permite borrar la rama mientras un worktree la use: primero el worktree.
+// Best effort. git does not allow deleting the branch while a worktree uses it: the worktree goes first.
 export function removeWorktree(dir, branch) {
   git(['worktree', 'remove', '--force', dir]);
   try {
@@ -36,7 +36,7 @@ export function removeWorktree(dir, branch) {
   if (branch) git(['branch', '-D', branch]);
 }
 
-// Índice temporal: captura también los no rastreados sin tocar el índice del worktree.
+// Temporary index: also captures untracked files without touching the worktree's index.
 export function snapshotTree(dir) {
   const tmp = mkdtempSync(join(tmpdir(), 'factory-index-'));
   try {
@@ -50,7 +50,7 @@ export function snapshotTree(dir) {
 
 export function commitAll(dir, title) {
   const add = git(['add', '-A'], { cwd: dir });
-  if (add.code !== 0) throw new Error(`no se pudo hacer git add: ${add.stderr}`);
+  if (add.code !== 0) throw new Error(`could not run git add: ${add.stderr}`);
   const commit = git(['commit', '-m', `factory: ${title}`], { cwd: dir });
-  if (commit.code !== 0) throw new Error(`no se pudo hacer commit: ${commit.stderr}`);
+  if (commit.code !== 0) throw new Error(`could not commit: ${commit.stderr}`);
 }

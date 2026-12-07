@@ -2,16 +2,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { sandbox } from './helpers/sandbox.mjs';
 
-test('factory labels crea solo los que faltan', (t) => {
+test('factory labels creates only the missing ones', (t) => {
   const sb = sandbox(t, {
-    labels: [{ name: 'factory-ready', color: '000000', description: 'ya' }],
+    labels: [{ name: 'factory-ready', color: '000000', description: 'existing' }],
   });
   const r = sb.run(['labels']);
 
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /✓ factory-ready/);
-  assert.match(r.stdout, /\+ factory-in-progress\s+\(creado\)/);
-  assert.match(r.stdout, /\+ factory-failed\s+\(creado\)/);
+  assert.match(r.stdout, /\+ factory-in-progress\s+\(created\)/);
+  assert.match(r.stdout, /\+ factory-failed\s+\(created\)/);
 
   const writes = sb.ghWrites();
   assert.deepEqual(
@@ -20,19 +20,19 @@ test('factory labels crea solo los que faltan', (t) => {
   );
 });
 
-test('factory labels --dry-run lista sin crear', (t) => {
+test('factory labels --dry-run lists without creating', (t) => {
   const sb = sandbox(t);
   const r = sb.run(['labels', '--dry-run']);
 
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /\+ factory-ready\s+\(se crearía\)/);
-  assert.match(r.stdout, /Dry-run: no se ha cambiado nada/);
+  assert.match(r.stdout, /\+ factory-ready\s+\(would be created\)/);
+  assert.match(r.stdout, /Dry-run: nothing has been changed/);
   assert.deepEqual(sb.ghWrites(), []);
 });
 
-test('la comparación de labels ignora mayúsculas', (t) => {
+test('the label comparison ignores case', (t) => {
   const sb = sandbox(t, {
-    labels: [{ name: 'FACTORY-READY', color: '000000', description: 'ya' }],
+    labels: [{ name: 'FACTORY-READY', color: '000000', description: 'existing' }],
   });
   const r = sb.run(['labels']);
 
@@ -43,9 +43,9 @@ test('la comparación de labels ignora mayúsculas', (t) => {
   assert.ok(!writes.some((w) => w[2].toLowerCase() === 'factory-ready'));
 });
 
-test('factory labels falla sin factory.yaml', (t) => {
+test('factory labels fails without factory.yaml', (t) => {
   const sb = sandbox(t, { config: null });
   const r = sb.run(['labels']);
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /no existe factory\.yaml.*factory init/);
+  assert.match(r.stderr, /factory\.yaml does not exist.*factory init/);
 });

@@ -1,11 +1,11 @@
-// Adaptador del harness Claude Code.
-// Comandos y formateo de salida (stream-json → texto). Ver docs/handoff-diseno.md §7.1.
+// Claude Code harness adapter.
+// Commands and output formatting (stream-json → text). See docs/handoff-diseno.md §7.1.
 
 import { existsSync, readFileSync } from 'node:fs';
 
-// Herramientas permitidas en permissions.allow del fichero de permisos del worktree.
-// Se pasan a claude por --allowedTools: no dependen de que el workspace sea de confianza
-// (una carpeta no confiada hace que Claude ignore su .claude/settings.json).
+// Tools allowed in permissions.allow of the worktree's permissions file.
+// They are passed to claude through --allowedTools: they do not depend on the workspace
+// being trusted (an untrusted folder makes Claude ignore its .claude/settings.json).
 function allowedTools(permissionsFile) {
   if (!permissionsFile || !existsSync(permissionsFile)) return [];
   const allow = JSON.parse(readFileSync(permissionsFile, 'utf8'))?.permissions?.allow;
@@ -18,10 +18,10 @@ export const claude = {
   dirs: { agents: '.claude/agents', skills: '.claude/skills' },
   permissions: '.claude/settings.json',
 
-  // Devuelve { cmd, args, stdin } para lanzar el agente con spawn (sin shell).
-  // El prompt se lee desde promptFile (context.md) y se envía por stdin a `claude -p`.
-  // `--permission-prompts none` garantiza que una ejecución desatendida nunca
-  // quede esperando una aprobación de herramienta (§7.1).
+  // Returns { cmd, args, stdin } to launch the agent with spawn (no shell).
+  // The prompt is read from promptFile (context.md) and sent through stdin to `claude -p`.
+  // `--permission-prompts none` guarantees that an unattended run never waits
+  // for a tool approval (§7.1).
   command({ agentName, promptFile, permissionsFile }) {
     const prompt = readFileSync(promptFile, 'utf8');
     const tools = allowedTools(permissionsFile);
@@ -42,12 +42,12 @@ export const claude = {
     };
   },
 
-  // Convierte una línea de salida de claude en texto legible, o devuelve null para
-  // ocultarla. Lista blanca: todo evento no listado (init, hook_*, rate_limit_event,
-  // thinking, tool_use…) se oculta. El texto final del agente sale como `assistant`;
-  // el `result` de éxito repite ese texto, así que no se muestra (A7).
-  // Una línea que no es JSON se muestra tal cual, salvo que empiece por `{`: es un
-  // fragmento de JSON partido, no texto del agente. Ver docs/handoff-diseno.md §7.
+  // Turns a line of claude output into readable text, or returns null to hide it.
+  // Allow-list: every event not listed (init, hook_*, rate_limit_event, thinking,
+  // tool_use…) is hidden. The agent's final text comes out as `assistant`; the success
+  // `result` repeats that text, so it is not shown (A7).
+  // A line that is not JSON is shown as is, unless it starts with `{`: it is a fragment
+  // of split JSON, not agent text. See docs/handoff-diseno.md §7.
   formatLine(line) {
     let event;
     try {
@@ -66,10 +66,10 @@ export const claude = {
     if (event.type === 'result') {
       if (event.subtype === 'success' && !event.is_error) return null;
       const detail = event.result ? `: ${event.result}` : '';
-      return `  → fallo del agente (${event.subtype ?? 'sin subtipo'})${detail}`;
+      return `  → agent failure (${event.subtype ?? 'no subtype'})${detail}`;
     }
     if (event.type === 'system' && event.subtype === 'permission_denied') {
-      return `  [permiso denegado] ${event.message ?? ''}`;
+      return `  [permission denied] ${event.message ?? ''}`;
     }
     return null;
   },

@@ -2,7 +2,7 @@
 
 A minimal npm package that turns GitHub issues into pull requests. You install it in a repository and it runs in the background as a daemon: every `poll_seconds` (60 by default) it looks for issues labelled `factory-ready` and runs a deterministic pipeline of steps on each one. Steps that need judgement are carried out by AI agents you define, inside whichever harness you use (for example Claude Code).
 
-> **Status:** early development. Every command below is implemented and covered by the test suite (`npm test`). Only the `claude` harness is verified; `codex` and `custom` are not (see Requirements). Open work is tracked under [#1](https://github.com/N4N1T0/nano-factory/issues/1). The full design is in [`docs/handoff-diseno.md`](docs/handoff-diseno.md) and the vocabulary in [`GLOSSARY.md`](GLOSSARY.md). The CLI's messages are in Spanish.
+> **Status:** early development. Every command below is implemented and covered by the test suite (`npm test`). Only the `claude` harness is verified; `codex` and `custom` are not (see Requirements). Open work is tracked under [#1](https://github.com/N4N1T0/nano-factory/issues/1). The full design is in [`docs/handoff-diseno.md`](docs/handoff-diseno.md) and the vocabulary in [`GLOSSARY.md`](GLOSSARY.md). The CLI's messages are in English.
 
 ## How it works
 
@@ -46,7 +46,7 @@ factory stop
 
 | Command | What it does |
 | --- | --- |
-| `factory init [--harness claude\|codex\|custom] [--repo owner/repo] [--setup CMD,...] [--gates CMD,...] [--command PLANTILLA] [--agents DIR] [--skills DIR] [--force]` | Sets up the repo. Asks on stdin for whatever is not given as a flag. Without `--force` it does not overwrite existing files or `factory.yaml`. `--agents` only accepts the harness folder; `--command` only applies to `custom`. |
+| `factory init [--harness claude\|codex\|custom] [--repo owner/repo] [--setup CMD,...] [--gates CMD,...] [--command TEMPLATE] [--agents DIR] [--skills DIR] [--force]` | Sets up the repo. Asks on stdin for whatever is not given as a flag. Without `--force` it does not overwrite existing files or `factory.yaml`. `--agents` only accepts the harness folder; `--command` only applies to `custom`. |
 | `factory start` / `factory stop` | `start` runs the preflight, then starts the background daemon. `stop` sends SIGTERM to it and removes the PID file. PID in `.factory/factory.pid`, log in `.factory/factory.log`. |
 | `factory run` | Daemon in the foreground: creates missing labels, moves orphaned issues to `factory-failed`, then polls every `poll_seconds`. |
 | `factory <number> [--force]` | Runs one issue by hand. `--force` retries one stuck in in-progress, starting from a clean branch, and also updates an open PR. |

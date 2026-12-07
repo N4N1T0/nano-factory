@@ -28,8 +28,8 @@ Work is split into tickets under [#1](https://github.com/N4N1T0/nano-factory/iss
 | What | Language |
 | --- | --- |
 | Markdown documentation | British English |
-| Code, comments and CLI messages | Spanish |
-| Issues and PRs | English or Spanish |
+| Code, comments and CLI messages | English |
+| Issues and PRs | English |
 
 ## Development setup
 

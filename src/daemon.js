@@ -1,6 +1,6 @@
-// Daemon de nano-factory: `start`, `stop` y `run`.
-// Procesa issues con `factory-ready` uno a uno, con preflight,
-// recuperación de locks huérfanos al arrancar y polling con flag `busy`.
+// nano-factory daemon: `start`, `stop` and `run`.
+// Processes issues with `factory-ready` one at a time, with preflight,
+// recovery of orphaned locks at startup and polling with a `busy` flag.
 
 import { spawn } from 'node:child_process';
 import {
@@ -14,7 +14,7 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { limpiar } from './cleanup.js';
+import { runCleanup } from './cleanup.js';
 import { preflight, printChecks } from './doctor.js';
 import { ghJson, labelActorCanWrite, listByLabel, listReady, transicion } from './github.js';
 import { ensureLabels } from './labels.js';
@@ -53,14 +53,14 @@ export function startDaemon(config, { cwd = process.cwd() } = {}) {
   child.unref();
   closeSync(logFd);
   writeFileSync(pidPath(cwd), String(child.pid));
-  console.log(`Daemon iniciado (PID ${child.pid}). Log: ${LOG_FILE}`);
+  console.log(`Daemon started (PID ${child.pid}). Log: ${LOG_FILE}`);
   return 0;
 }
 
 export function stopDaemon({ cwd = process.cwd() } = {}) {
   const file = pidPath(cwd);
   if (!existsSync(file)) {
-    console.error('No hay PID de daemon guardado.');
+    console.error('No saved daemon PID.');
     return 1;
   }
   const pid = Number((readFileSync(file, 'utf8') || '').trim() || '0');
@@ -68,15 +68,15 @@ export function stopDaemon({ cwd = process.cwd() } = {}) {
     try {
       process.kill(pid, 'SIGTERM');
     } catch {
-      // mejor esfuerzo
+      // best effort
     }
   }
   try {
     unlinkSync(file);
   } catch {
-    // mejor esfuerzo
+    // best effort
   }
-  console.log('Daemon detenido.');
+  console.log('Daemon stopped.');
   return 0;
 }
 
@@ -85,14 +85,14 @@ export async function runDaemon(config, { cwd = process.cwd() } = {}) {
   recuperarHuérfanos(config, cwd);
 
   let busy = false;
-  let ultimaLimpieza = null; // null: nunca; la primera vez que el daemon esté libre
+  let ultimaLimpieza = null; // null: never; the first time the daemon is free
 
   const tick = async () => {
     if (busy) return;
     busy = true;
     try {
       await procesarUno(config, cwd);
-      // Limpieza solo con el daemon libre, como mucho una vez por intervalo.
+      // Cleanup only when the daemon is free, at most once per interval.
       const toca =
         config.cleanup.enabled &&
         (ultimaLimpieza === null ||
@@ -100,9 +100,9 @@ export async function runDaemon(config, { cwd = process.cwd() } = {}) {
       if (toca) {
         ultimaLimpieza = Date.now();
         try {
-          limpiar(config, { cwd });
+          runCleanup(config, { cwd });
         } catch (err) {
-          console.error(`[limpieza] falló: ${err.message}`);
+          console.error(`[cleanup] failed: ${err.message}`);
         }
       }
     } finally {
@@ -112,12 +112,12 @@ export async function runDaemon(config, { cwd = process.cwd() } = {}) {
 
   await tick();
   setInterval(tick, config.poll_seconds * 1000);
-  // Mantener el proceso vivo indefinidamente.
+  // Keep the process alive indefinitely.
   return new Promise(() => {});
 }
 
-// Arranque: mueve a factory-failed los issues en factory-in-progress
-// cuyo lock ya no tiene un proceso vivo. Nunca se devuelven a ready.
+// Startup: moves to factory-failed the issues in factory-in-progress whose lock
+// no longer has a live process. They are never returned to ready.
 function recuperarHuérfanos(config, _cwd) {
   const inProgress = listByLabel(config, config.labels.in_progress);
   for (const issue of inProgress) {
@@ -130,19 +130,19 @@ function recuperarHuérfanos(config, _cwd) {
     }
     if (!vivo) {
       transicion(config, number, {
-        quitar: [config.labels.in_progress],
+        remove: [config.labels.in_progress],
         poner: [config.labels.failed],
       });
       commentIssue(
         config,
         number,
-        `El issue #${number} estaba en \`${config.labels.in_progress}\` pero la ejecución anterior ya no vive. Se marca como \`${config.labels.failed}\`.`,
+        `Issue #${number} was in \`${config.labels.in_progress}\` but the previous run is no longer alive. It is marked as \`${config.labels.failed}\`.`,
       );
     }
   }
 }
 
-// Procesa un issue con factory-ready: comprueba permiso y delega el ciclo en executeIssue.
+// Processes an issue with factory-ready: checks permission and delegates the cycle to executeIssue.
 async function procesarUno(config, _cwd) {
   const ready = listReady(config);
   if (ready.length === 0) return;
@@ -150,13 +150,13 @@ async function procesarUno(config, _cwd) {
   const issue = ready[0];
   const number = issue.number;
 
-  // ¿Quién puso el label tiene permiso de escritura?
+  // Does whoever added the label have write permission?
   if (!(await labelActorCanWrite(config.repo, number, config.labels.ready))) {
-    transicion(config, number, { quitar: [config.labels.ready] });
+    transicion(config, number, { remove: [config.labels.ready] });
     commentIssue(
       config,
       number,
-      `El issue #${number} tiene el label \`${config.labels.ready}\` pero quien lo puso no tiene permiso de escritura. Se quita el label.`,
+      `Issue #${number} has the label \`${config.labels.ready}\` but whoever added it does not have write permission. The label is removed.`,
     );
     return;
   }

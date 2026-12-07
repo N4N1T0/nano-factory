@@ -1,6 +1,6 @@
-// Limpieza de worktrees y ramas de issues cuya PR ya está mergeada (`cleanup` de factory.yaml).
-// Solo toca ramas `factory/issue-N` con una PR mergeada hace al menos `after_hours`.
-// Una PR cerrada sin merge, un worktree de un fallo o un issue en curso no se tocan.
+// Cleanup of worktrees and branches of issues whose PR is already merged (`cleanup` in factory.yaml).
+// Only touches `factory/issue-N` branches with a PR merged at least `after_hours` ago.
+// A PR closed without merging, a worktree from a failure or an issue in progress is not touched.
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -18,37 +18,37 @@ function git(args, cwd) {
   return { code: r.status, stdout: r.stdout || '', stderr: r.stderr || '' };
 }
 
-// Números de issue con algo que limpiar: worktrees, ramas locales y ramas en origin.
+// Issue numbers with something to clean: worktrees, local branches and branches on origin.
 function inventario(config, cwd) {
-  const worktrees = new Map(); // número -> ruta
+  const worktrees = new Map(); // number -> filePath
   const dir = resolve(cwd, config.workdir);
   if (existsSync(dir)) {
-    for (const entrada of readdirSync(dir)) {
-      const m = WORKTREE.exec(entrada);
-      if (m) worktrees.set(Number(m[1]), resolve(dir, entrada));
+    for (const entry of readdirSync(dir)) {
+      const m = WORKTREE.exec(entry);
+      if (m) worktrees.set(Number(m[1]), resolve(dir, entry));
     }
   }
-  const locales = new Set(
+  const local = new Set(
     git(['for-each-ref', '--format=%(refname:short)', 'refs/heads/factory/'], cwd)
       .stdout.split('\n')
       .map((l) => l.trim())
       .filter((l) => BRANCH.test(l)),
   );
-  const remotas = new Set(
+  const remote = new Set(
     git(['ls-remote', '--heads', 'origin'], cwd)
       .stdout.split('\n')
       .map((l) => l.split('\t')[1]?.replace('refs/heads/', '') ?? '')
       .filter((l) => BRANCH.test(l)),
   );
-  const numeros = new Set([
+  const numbers = new Set([
     ...worktrees.keys(),
-    ...[...locales, ...remotas].map((b) => Number(BRANCH.exec(b)[1])),
+    ...[...local, ...remote].map((b) => Number(BRANCH.exec(b)[1])),
   ]);
-  return { numeros: [...numeros].sort((a, b) => a - b), worktrees, locales, remotas };
+  return { numbers: [...numbers].sort((a, b) => a - b), worktrees, local, remote };
 }
 
-// Última PR mergeada cuya rama head es factory/issue-N, o null.
-function prMergeada(config, numero) {
+// Latest merged PR whose head branch is factory/issue-N, or null.
+function prMerged(config, number) {
   const prs = ghJson([
     'pr',
     'list',
@@ -57,7 +57,7 @@ function prMergeada(config, numero) {
     '--state',
     'merged',
     '--head',
-    branchFor(numero),
+    branchFor(number),
     '--json',
     'number,mergedAt',
   ]);
@@ -68,73 +68,74 @@ function prMergeada(config, numero) {
   );
 }
 
-// Ejecuta una pasada de limpieza. `dryRun` solo lista lo que haría.
-export function limpiar(
+// Runs one cleanup pass. `dryRun` only lists what it would do.
+export function runCleanup(
   config,
   { cwd, dryRun = false, log = (l) => process.stdout.write(`${l}\n`) },
 ) {
   const opts = config.cleanup;
   const workdir = resolve(cwd, config.workdir);
   const inv = inventario(config, cwd);
-  const hechos = { worktrees: 0, ramas_locales: 0, ramas_remotas: 0 };
-  const prefijo = dryRun ? '[limpieza dry-run]' : '[limpieza]';
+  const hechos = { worktrees: 0, localBranches: 0, remoteBranches: 0 };
+  const prefix = dryRun ? '[cleanup dry-run]' : '[cleanup]';
 
-  for (const numero of inv.numeros) {
-    const rama = branchFor(numero);
+  for (const number of inv.numbers) {
+    const branch = branchFor(number);
     try {
-      // Un issue en curso tiene su lock vivo: no se toca nada de él.
-      const lock = lockFile(workdir, numero);
+      // An issue in progress has its lock alive: nothing of it is touched.
+      const lock = lockFile(workdir, number);
       if (existsSync(lock)) {
         const pid = Number((readFileSync(lock, 'utf8') || '').trim() || '0');
         if (pid > 0 && pidAlive(pid)) continue;
       }
 
-      const pr = prMergeada(config, numero);
-      if (!pr) continue; // sin PR mergeada no hay nada que limpiar
+      const pr = prMerged(config, number);
+      if (!pr) continue; // without a merged PR there is nothing to clean
       const horas = (Date.now() - Date.parse(pr.mergedAt)) / 3600000;
       if (horas < opts.after_hours) continue;
 
-      // 1. Worktree (antes que la rama: git no borra una rama en uso).
-      const wt = inv.worktrees.get(numero);
+      // 1. Worktree (before the branch: git does not delete a branch in use).
+      const wt = inv.worktrees.get(number);
       if (opts.worktrees && wt) {
-        if (dryRun) log(`${prefijo} #${numero}: borraría el worktree ${wt}`);
+        if (dryRun) log(`${prefix} #${number}: would delete worktree ${wt}`);
         else {
           git(['worktree', 'remove', '--force', wt], cwd);
           rmSync(wt, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-          log(`${prefijo} #${numero}: worktree borrado`);
+          log(`${prefix} #${number}: worktree deleted`);
         }
         hechos.worktrees++;
       }
 
-      // 2. Rama local. Con squash merge `git branch -d` se niega (la rama no es ancestro de
-      // la base), así que se usa -D, pero solo tras confirmar que la PR está mergeada.
-      if (opts.local_branches && inv.locales.has(rama)) {
-        if (dryRun) log(`${prefijo} #${numero}: borraría la rama local ${rama}`);
+      // 2. Local branch. With squash merge `git branch -d` refuses (the branch is not an ancestor of
+      // the base), so -D is used, but only after confirming that the PR is merged.
+      if (opts.local_branches && inv.local.has(branch)) {
+        if (dryRun) log(`${prefix} #${number}: would delete local branch ${branch}`);
         else {
-          const r = git(['branch', '-D', rama], cwd);
-          if (r.code !== 0) log(`${prefijo} #${numero}: no se borra ${rama}: ${r.stderr.trim()}`);
-          else log(`${prefijo} #${numero}: rama local ${rama} borrada`);
+          const r = git(['branch', '-D', branch], cwd);
+          if (r.code !== 0)
+            log(`${prefix} #${number}: could not delete ${branch}: ${r.stderr.trim()}`);
+          else log(`${prefix} #${number}: local branch ${branch} deleted`);
         }
-        hechos.ramas_locales++;
+        hechos.localBranches++;
       }
 
-      // 3. Rama remota.
-      if (opts.remote_branches && inv.remotas.has(rama)) {
-        if (dryRun) log(`${prefijo} #${numero}: borraría la rama remota ${rama}`);
+      // 3. Remote branch.
+      if (opts.remote_branches && inv.remote.has(branch)) {
+        if (dryRun) log(`${prefix} #${number}: would delete remote branch ${branch}`);
         else {
-          const r = git(['push', 'origin', '--delete', rama], cwd);
+          const r = git(['push', 'origin', '--delete', branch], cwd);
           if (r.code !== 0)
-            log(`${prefijo} #${numero}: no se borra ${rama} en origin: ${r.stderr.trim()}`);
-          else log(`${prefijo} #${numero}: rama remota ${rama} borrada`);
+            log(`${prefix} #${number}: could not delete ${branch} on origin: ${r.stderr.trim()}`);
+          else log(`${prefix} #${number}: remote branch ${branch} deleted`);
         }
-        hechos.ramas_remotas++;
+        hechos.remoteBranches++;
       }
     } catch (err) {
-      log(`${prefijo} #${numero}: error: ${err.message}`);
+      log(`${prefix} #${number}: error: ${err.message}`);
     }
   }
 
-  const resumen = `worktrees ${hechos.worktrees}, ramas locales ${hechos.ramas_locales}, ramas remotas ${hechos.ramas_remotas}`;
-  log(`${prefijo} resumen: ${inv.numeros.length ? resumen : 'nada que limpiar'}`);
+  const summary = `worktrees ${hechos.worktrees}, local branches ${hechos.localBranches}, remote branches ${hechos.remoteBranches}`;
+  log(`${prefix} summary: ${inv.numbers.length ? summary : 'nothing to clean'}`);
   return hechos;
 }

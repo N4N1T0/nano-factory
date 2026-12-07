@@ -1,4 +1,4 @@
-// Preflight: comprueba que la factory puede funcionar y lo presenta.
+// Preflight: checks that the factory can work and presents the result.
 
 import {
   branchExists,
@@ -10,28 +10,28 @@ import {
   userExists,
 } from './github.js';
 import { harness as adapterFor, agentDir } from './harnesses/index.js';
-import { GITATTRIBUTES_CONTENIDO, tieneReglaEol } from './init.js';
+import { GITATTRIBUTES_CONTENT, hasEolRule } from './init.js';
 import { resolveReviewers } from './pr.js';
 
-const GITATTRIBUTES_REGLA = GITATTRIBUTES_CONTENIDO.trim();
+const GITATTRIBUTES_RULE = GITATTRIBUTES_CONTENT.trim();
 
 export function preflight(config) {
   const checks = [];
   const repo = config.repo;
   const base = config.base;
 
-  // Un harness sin verificar funciona, pero su comportamiento no está probado: se avisa.
+  // An unverified harness works, but its behaviour is not tested: a warning is shown.
   if (adapterFor(config.harness)?.verified === false) {
     checks.push({
       status: 'warn',
-      text: `harness ${config.harness} sin verificar: su comportamiento no está probado`,
+      text: `harness ${config.harness} not verified: its behaviour is not tested`,
     });
   }
 
   run(
     checks,
-    () => ({ status: 'ok', text: `gh autenticado como ${getLogin()}` }),
-    (err) => `gh no disponible: ${err.message}`,
+    () => ({ status: 'ok', text: `gh authenticated as ${getLogin()}` }),
+    (err) => `gh not available: ${err.message}`,
   );
 
   run(
@@ -39,19 +39,19 @@ export function preflight(config) {
     () => {
       const info = repoInfo(repo);
       return info.permissions?.push
-        ? { status: 'ok', text: `acceso y permiso de push a ${repo}` }
-        : { status: 'fail', text: `sin permiso de push a ${repo}` };
+        ? { status: 'ok', text: `access and push permission to ${repo}` }
+        : { status: 'fail', text: `no push permission to ${repo}` };
     },
-    (err) => `sin acceso a ${repo}: ${err.message}`,
+    (err) => `no access to ${repo}: ${err.message}`,
   );
 
   run(
     checks,
     () =>
       branchExists(repo, base)
-        ? { status: 'ok', text: `la rama base ${base} existe` }
-        : { status: 'fail', text: `la rama base ${base} no existe` },
-    (err) => `no se pudo comprobar la rama base: ${err.message}`,
+        ? { status: 'ok', text: `base branch ${base} exists` }
+        : { status: 'fail', text: `base branch ${base} does not exist` },
+    (err) => `could not check the base branch: ${err.message}`,
   );
 
   run(
@@ -59,46 +59,46 @@ export function preflight(config) {
     () => {
       const missing = missingLabelNames(config);
       return missing.length === 0
-        ? { status: 'ok', text: 'labels configurados' }
+        ? { status: 'ok', text: 'labels configured' }
         : {
             status: 'warn',
-            text: `faltan labels: ${missing.join(', ')} (ejecuta \`factory labels\`)`,
+            text: `missing labels: ${missing.join(', ')} (run \`factory labels\`)`,
           };
     },
-    () => ({ status: 'warn', text: 'no se pudieron comprobar los labels' }),
+    () => ({ status: 'warn', text: 'could not check the labels' }),
   );
 
   run(
     checks,
     () =>
       readBaseFile(repo, config.pr.template, base) !== null
-        ? { status: 'ok', text: `plantilla de PR en la rama base (${config.pr.template})` }
+        ? { status: 'ok', text: `PR template in the base branch (${config.pr.template})` }
         : {
             status: 'fail',
-            text: `falta la plantilla de PR ${config.pr.template} en la rama base`,
+            text: `PR template ${config.pr.template} is missing from the base branch`,
           },
-    (err) => `no se pudo comprobar la plantilla de PR: ${err.message}`,
+    (err) => `could not check the PR template: ${err.message}`,
   );
 
-  // Sin la regla en la base, los worktrees no la ven y el fin de línea no queda fijado.
+  // Without the rule in the base branch, worktrees do not see it and the line ending is not pinned.
   run(
     checks,
     () => {
-      const contenido = readBaseFile(repo, '.gitattributes', base);
-      if (contenido === null) {
+      const content = readBaseFile(repo, '.gitattributes', base);
+      if (content === null) {
         return {
           status: 'fail',
-          text: `falta .gitattributes en la rama base (ejecuta \`factory init\` y haz commit de .gitattributes en ${base})`,
+          text: `.gitattributes is missing from the base branch (run \`factory init\` and commit .gitattributes to ${base})`,
         };
       }
-      return tieneReglaEol(contenido)
-        ? { status: 'ok', text: '.gitattributes en la rama base fija eol=lf y text=auto' }
+      return hasEolRule(content)
+        ? { status: 'ok', text: '.gitattributes in the base branch sets eol=lf and text=auto' }
         : {
             status: 'fail',
-            text: `.gitattributes en la rama base no fija eol=lf y text=auto: añade al principio del fichero \`${GITATTRIBUTES_REGLA}\` (al final, la regla \`*\` anularía los binary; factory init no lo sobrescribe si ya existe) y haz commit de .gitattributes en ${base}`,
+            text: `.gitattributes in the base branch does not set eol=lf and text=auto: add \`${GITATTRIBUTES_RULE}\` at the top of the file (at the end, the \`*\` rule would override the binary rules; factory init does not overwrite it if it already exists) and commit .gitattributes to ${base}`,
           };
     },
-    (err) => `no se pudo comprobar .gitattributes: ${err.message}`,
+    (err) => `could not check .gitattributes: ${err.message}`,
   );
 
   const dir = agentDir(config.harness);
@@ -111,15 +111,15 @@ export function preflight(config) {
         ];
         const missing = agents.filter((a) => readBaseFile(repo, `${dir}/${a}.md`, base) === null);
         return missing.length === 0
-          ? { status: 'ok', text: `agentes en la rama base (${agents.length})` }
+          ? { status: 'ok', text: `agents in the base branch (${agents.length})` }
           : {
               status: 'fail',
-              text: `faltan agentes en la rama base: ${missing
+              text: `missing agents in the base branch: ${missing
                 .map((a) => `${dir}/${a}.md`)
                 .join(', ')}`,
             };
       },
-      (err) => `no se pudieron comprobar los agentes: ${err.message}`,
+      (err) => `could not check the agents: ${err.message}`,
     );
   }
 
@@ -127,7 +127,7 @@ export function preflight(config) {
   try {
     reviewers = resolveReviewers(config, { base });
   } catch (err) {
-    checks.push({ status: 'warn', text: `no se pudieron resolver las menciones: ${err.message}` });
+    checks.push({ status: 'warn', text: `could not resolve the mentions: ${err.message}` });
   }
   for (const r of reviewers) checks.push(mentionCheck(repo, r));
 
@@ -152,14 +152,14 @@ function mentionCheck(repo, r) {
   const login = r.mention.slice(1);
   try {
     if (!userExists(login)) {
-      return { status: 'warn', text: `${r.mention}: no es un usuario (¿app o bot?)` };
+      return { status: 'warn', text: `${r.mention}: not a user (app or bot?)` };
     }
     if (!isCollaborator(repo, login)) {
-      return { status: 'warn', text: `${r.mention}: no es colaborador de ${repo}` };
+      return { status: 'warn', text: `${r.mention}: not a collaborator of ${repo}` };
     }
-    return { status: 'ok', text: `${r.mention}: usuario y colaborador` };
+    return { status: 'ok', text: `${r.mention}: user and collaborator` };
   } catch (err) {
-    return { status: 'warn', text: `${r.mention}: no se pudo comprobar (${err.message})` };
+    return { status: 'warn', text: `${r.mention}: could not check (${err.message})` };
   }
 }
 
@@ -168,9 +168,9 @@ export function printChecks(checks, out = console.log) {
   for (const c of checks) out(`  ${mark(c.status)} ${c.text}`);
   const fails = checks.filter((c) => c.status === 'fail').length;
   const warns = checks.filter((c) => c.status === 'warn').length;
-  const parts = fails === 0 ? ['sin fallos'] : [`${fails} fallo${s(fails)}`];
-  if (warns) parts.push(`${warns} aviso${s(warns)}`);
-  out(`Resultado: ${parts.join(', ')}.`);
+  const parts = fails === 0 ? ['no failures'] : [`${fails} failure${s(fails)}`];
+  if (warns) parts.push(`${warns} warning${s(warns)}`);
+  out(`Result: ${parts.join(', ')}.`);
 }
 
 function mark(status) {

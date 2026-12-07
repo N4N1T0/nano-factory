@@ -1,9 +1,9 @@
-// Resolución de binarios externos (gh, claude, ...).
+// Resolution of external binaries (gh, claude, ...).
 //
-// Por defecto se lanza el binario por su nombre, buscado en el PATH.
-// FACTORY_<NOMBRE>_BIN lo sustituye por otra ruta; si la ruta es un script
-// .js/.mjs/.cjs, se ejecuta con el Node actual. Así los tests usan dobles
-// escritos en Node también en Windows, donde spawn sin shell no ejecuta .cmd.
+// By default the binary is launched by its name, looked up in PATH.
+// FACTORY_<NAME>_BIN replaces it with another path; if the path is a
+// .js/.mjs/.cjs script, it runs with the current Node. This way the tests use
+// doubles written in Node, also on Windows, where spawn without a shell does not run .cmd.
 
 export function binCommand(name, args) {
   const override = process.env[`FACTORY_${name.toUpperCase()}_BIN`];

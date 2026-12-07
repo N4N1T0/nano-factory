@@ -1,5 +1,5 @@
-// Adaptadores `codex` y `custom` (sin verificar): mismo contrato que `claude`,
-// vistos desde el proceso `factory` (tests/README.md).
+// `codex` and `custom` adapters (unverified): same contract as `claude`,
+// seen from the `factory` process (tests/README.md).
 
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -10,24 +10,24 @@ import { parse } from 'yaml';
 import { BASE_CONFIG, estaVivo, GITATTRIBUTES, sandbox, TEMPLATE } from './helpers/sandbox.mjs';
 
 const FAKE_CUSTOM = join(dirname(fileURLToPath(import.meta.url)), 'fakes', 'custom-agent.mjs');
-const FAKE_HIJO = join(dirname(fileURLToPath(import.meta.url)), 'fakes', 'hijo-lento.mjs');
+const FAKE_HIJO = join(dirname(fileURLToPath(import.meta.url)), 'fakes', 'child-slow.mjs');
 
-// Un único paso de agente `build`, con su agente en la carpeta de codex.
+// A single agent step `build`, with its agent in the codex folder.
 const CODEX_FILES = {
-  '.codex/agents/build.md': 'AGENTE build\n',
+  '.codex/agents/build.md': 'AGENT build\n',
   '.factory/pr-template.md': TEMPLATE,
   '.gitattributes': GITATTRIBUTES,
 };
 
-function lee(sb, ruta) {
-  return readFileSync(join(sb.repo, ruta), 'utf8');
+function lee(sb, filePath) {
+  return readFileSync(join(sb.repo, filePath), 'utf8');
 }
 
 function issueLabels(sb, number) {
   return (sb.ghState().issues?.[number]?.labels ?? []).map((l) => l.name);
 }
 
-// Directorio de la única ejecución del issue.
+// Directory of the issue's only execution.
 function execDirOf(sb, number) {
   const base = join(sb.repo, '.factory/work', 'executions', String(number));
   const [stamp] = readdirSync(base);
@@ -36,7 +36,7 @@ function execDirOf(sb, number) {
 
 // --- init -----------------------------------------------------------------
 
-test('init --harness codex crea los agentes en .codex/agents y avisa de que no está verificado', (t) => {
+test('init --harness codex creates the agents in .codex/agents and warns that it is not verified', (t) => {
   const sb = sandbox(t, { config: null, issues: {} });
   const r = sb.run([
     'init',
@@ -50,17 +50,21 @@ test('init --harness codex crea los agentes en .codex/agents y avisa de que no e
     '',
   ]);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /codex.*sin verificar/);
+  assert.match(r.stdout, /codex.*not verified/);
 
   const cfg = parse(lee(sb, 'factory.yaml'));
   assert.equal(cfg.harness, 'codex');
   assert.match(lee(sb, '.codex/agents/triage.md'), /name: triage/);
-  assert.equal(existsSync(join(sb.repo, '.claude')), false, 'codex no genera permisos de Claude');
+  assert.equal(
+    existsSync(join(sb.repo, '.claude')),
+    false,
+    'codex does not generate Claude permissions',
+  );
 });
 
-test('init --harness custom guarda la plantilla de comando en factory.yaml', (t) => {
+test('init --harness custom stores the command template in factory.yaml', (t) => {
   const sb = sandbox(t, { config: null, issues: {} });
-  const plantilla = 'mi-agente --agente {agent} --prompt {prompt_file}';
+  const template = 'my-agent --agent {agent} --prompt {prompt_file}';
   const r = sb.run([
     'init',
     '--harness',
@@ -72,16 +76,16 @@ test('init --harness custom guarda la plantilla de comando en factory.yaml', (t)
     '--gates',
     '',
     '--command',
-    plantilla,
+    template,
   ]);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /custom.*sin verificar/);
+  assert.match(r.stdout, /custom.*not verified/);
   const cfg = parse(lee(sb, 'factory.yaml'));
   assert.equal(cfg.harness, 'custom');
-  assert.equal(cfg.harness_command, plantilla);
+  assert.equal(cfg.harness_command, template);
 });
 
-test('init --harness custom rechaza una plantilla sin {prompt_file}', (t) => {
+test('init --harness custom rejects a template without {prompt_file}', (t) => {
   const sb = sandbox(t, { config: null, issues: {} });
   const r = sb.run([
     'init',
@@ -94,14 +98,14 @@ test('init --harness custom rechaza una plantilla sin {prompt_file}', (t) => {
     '--gates',
     '',
     '--command',
-    'mi-agente {agent}',
+    'my-agent {agent}',
   ]);
   assert.equal(r.code, 1);
   assert.match(r.stderr, /\{prompt_file\}/);
   assert.equal(existsSync(join(sb.repo, 'factory.yaml')), false);
 });
 
-test('init --harness custom sin plantilla falla en vez de escribir una configuración incompleta', (t) => {
+test('init --harness custom without a template fails instead of writing an incomplete configuration', (t) => {
   const sb = sandbox(t, { config: null, issues: {} });
   const r = sb.run([
     'init',
@@ -115,35 +119,35 @@ test('init --harness custom sin plantilla falla en vez de escribir una configura
     '',
   ]);
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /plantilla de comando/);
+  assert.match(r.stderr, /command template/);
   assert.equal(existsSync(join(sb.repo, 'factory.yaml')), false);
 });
 
 // --- config ---------------------------------------------------------------
 
-test('factory rechaza harness custom sin harness_command', (t) => {
+test('factory rejects custom harness without harness_command', (t) => {
   const sb = sandbox(t, { config: { ...BASE_CONFIG, harness: 'custom' }, issues: {} });
   const r = sb.run(['labels', '--dry-run']);
   assert.equal(r.code, 1);
   assert.match(r.stderr, /harness_command/);
 });
 
-test('factory rechaza harness_command con un harness distinto de custom', (t) => {
+test('factory rejects harness_command with a harness other than custom', (t) => {
   const sb = sandbox(t, {
     config: { ...BASE_CONFIG, harness: 'claude', harness_command: 'x {prompt_file}' },
     issues: {},
   });
   const r = sb.run(['labels', '--dry-run']);
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /harness_command.*solo.*custom/);
+  assert.match(r.stderr, /harness_command.*only.*custom/);
 });
 
-test('un agente custom que supera el timeout termina el paso como fallo y no bloquea', (t) => {
-  // El hijo anota su PID, escribe un marcador a los 4 s y sigue vivo 30 s. El timeout es de
-  // ~1,2 s: la factory debe matar al hijo. Entonces no hay marcador y el hijo está muerto.
-  // Si la factory esperase al hijo, el marcador aparecería; si lo dejase vivo sin esperar,
-  // el hijo seguiría vivo. El margen (4 s frente a 1,2 s) absorbe la latencia bajo carga.
-  // No se mide el tiempo total: depende de la carga de la máquina, el comportamiento no.
+test('a custom agent that exceeds the timeout ends the step as a failure and does not block', (t) => {
+  // The child records its PID, writes a marker at 4 s and stays alive for 30 s. The timeout is ~1.2 s:
+  // the factory must kill the child. Then there is no marker and the child is dead.
+  // If the factory waited for the child, the marker would appear; if it left it alive without waiting,
+  // the child would still be alive. The margin (4 s versus 1.2 s) absorbs latency under load.
+  // The total time is not measured: it depends on machine load, the behaviour does not.
   const sb = sandbox(t, {
     config: {
       ...BASE_CONFIG,
@@ -154,33 +158,33 @@ test('un agente custom que supera el timeout termina el paso como fallo y no blo
     issues: { 7: { title: 'T', body: 'B' } },
     files: { '.factory/pr-template.md': TEMPLATE, '.gitattributes': GITATTRIBUTES },
   });
-  const marcador = join(sb.dir, 'hijo-sigue-vivo.txt');
-  const pidFile = join(sb.dir, 'pid-hijo.txt');
-  sb.env.MARCADOR_HIJO = marcador;
-  sb.env.PID_HIJO = pidFile;
+  const marker = join(sb.dir, 'child-still-alive.txt');
+  const pidFile = join(sb.dir, 'pid-child.txt');
+  sb.env.MARKER_CHILD = marker;
+  sb.env.CHILD_PID = pidFile;
   const r = sb.run(['7']);
   assert.equal(r.code, 0, r.stderr);
   assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
-  assert.equal(existsSync(marcador), false, 'el hijo no debe escribir tras el timeout');
-  // Si el hijo llegó a anotar su PID, debe estar muerto. Sin fichero, la factory lo mató antes.
-  const pidHijo = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8')) : 0;
-  assert.equal(estaVivo(pidHijo), false, 'el hijo no debe seguir vivo tras el timeout');
+  assert.equal(existsSync(marker), false, 'the child must not write after the timeout');
+  // If the child managed to record its PID, it must be dead. With no file, the factory killed it first.
+  const childPid = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8')) : 0;
+  assert.equal(estaVivo(childPid), false, 'the child must not stay alive after the timeout');
 });
 
-// --- dry-run y preflight --------------------------------------------------
+// --- dry-run and preflight --------------------------------------------------
 
-test('dry-run avisa de que el harness codex no está verificado', (t) => {
+test('dry-run warns that the codex harness is not verified', (t) => {
   const sb = sandbox(t, {
     config: { ...BASE_CONFIG, harness: 'codex' },
     issues: { 7: { title: 'T', body: 'B' } },
     files: CODEX_FILES,
   });
   const r = sb.run(['7', '--dry-run']);
-  assert.match(r.stdout, /codex.*sin verificar/);
+  assert.match(r.stdout, /codex.*not verified/);
   assert.match(r.stdout, /⚠/);
 });
 
-test('dry-run no avisa de harness sin verificar con claude', (t) => {
+test('dry-run does not warn about an unverified harness with claude', (t) => {
   const sb = sandbox(t, {
     config: { ...BASE_CONFIG, harness: 'claude' },
     issues: { 7: { title: 'T', body: 'B' } },
@@ -191,19 +195,19 @@ test('dry-run no avisa de harness sin verificar con claude', (t) => {
     },
   });
   const r = sb.run(['7', '--dry-run']);
-  assert.doesNotMatch(r.stdout, /sin verificar/);
+  assert.doesNotMatch(r.stdout, /not verified/);
 });
 
-// --- ejecución de pasos ---------------------------------------------------
+// --- step execution ---------------------------------------------------
 
-test('codex recibe agente y prompt concatenados por stdin y llama a `codex exec -`', (t) => {
+test('codex receives the agent and the prompt concatenated on stdin and calls `codex exec -`', (t) => {
   const sb = sandbox(t, {
     config: {
       ...BASE_CONFIG,
       harness: 'codex',
       pipeline: { steps: [{ name: 'build', agent: 'build' }] },
     },
-    issues: { 7: { title: 'Título del issue', body: 'Cuerpo' } },
+    issues: { 7: { title: 'Issue title', body: 'Body' } },
     files: CODEX_FILES,
   });
   const r = sb.run(['7']);
@@ -214,18 +218,18 @@ test('codex recibe agente y prompt concatenados por stdin y llama a `codex exec 
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].args, ['exec', '-']);
   const { stdin } = calls[0];
-  assert.ok(stdin.startsWith('AGENTE build'), 'el agente va primero');
-  assert.match(stdin, /Título del issue/, 'el prompt (context.md) va después');
-  assert.ok(stdin.indexOf('AGENTE build') < stdin.indexOf('Título del issue'));
+  assert.ok(stdin.startsWith('AGENT build'), 'the agent comes first');
+  assert.match(stdin, /Issue title/, 'the prompt (context.md) comes after');
+  assert.ok(stdin.indexOf('AGENT build') < stdin.indexOf('Issue title'));
 });
 
-test('custom ejecuta la plantilla con la shell, sustituye {agent} y {prompt_file} y muestra la salida sin formato', (t) => {
-  const plantilla = `node "${FAKE_CUSTOM}" {agent} {prompt_file}`;
+test('custom runs the template through the shell, replaces {agent} and {prompt_file} and shows the output unformatted', (t) => {
+  const template = `node "${FAKE_CUSTOM}" {agent} {prompt_file}`;
   const sb = sandbox(t, {
     config: {
       ...BASE_CONFIG,
       harness: 'custom',
-      harness_command: plantilla,
+      harness_command: template,
       pipeline: { steps: [{ name: 'build', agent: 'build' }] },
     },
     issues: { 7: { title: 'T', body: 'B' } },
@@ -235,7 +239,7 @@ test('custom ejecuta la plantilla con la shell, sustituye {agent} y {prompt_file
   assert.equal(r.code, 0, r.stderr);
   assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
 
-  // Sin formateador: la línea llega tal cual, con el prefijo del paso.
+  // No formatter: the line arrives as is, with the step prefix.
   assert.match(r.stdout, /#7 \[build\] custom: build .*context\.md/);
   assert.ok(existsSync(join(execDirOf(sb, 7), 'build.json')));
 });

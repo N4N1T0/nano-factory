@@ -1,20 +1,20 @@
-## Qué cambia
+## What changes
 
-<resumen>
+<summary>
 
-## Por qué
+## Why
 
 Closes #<N>
 
-## Cambios clave
+## Key changes
 
-<cambios>
+<changes>
 
-## Cómo probar
+## How to test
 
-- [ ] Ejecutar `npm test`
-- [ ] Ejecutar `npm run lint`
+- [ ] Run `npm test`
+- [ ] Run `npm run lint`
 
-## Revisión
+## Review
 
-<menciones>
+<mentions>

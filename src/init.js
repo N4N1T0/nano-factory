@@ -1,8 +1,8 @@
-// Wizard `factory init`: deja un repo listo para `factory start`.
-// Pide harness, repo, comandos de setup, gates y, con `custom`, la plantilla de comando;
-// escribe factory.yaml, copia los agentes y las skills por defecto, genera los permisos de Claude,
-// copia la plantilla de PR, actualiza .gitignore, escribe .gitattributes y crea los labels que faltan.
-// En un repo ya configurado no pregunta ni reescribe factory.yaml: solo crea lo que falta.
+// `factory init` wizard: leaves a repo ready for `factory start`.
+// Asks for the harness, repo, setup commands, gates and, with `custom`, the command template;
+// writes factory.yaml, copies the default agents and skills, generates the Claude permissions,
+// copies the PR template, updates .gitignore, writes .gitattributes and creates the missing labels.
+// In an already configured repo it does not ask or rewrite factory.yaml: it only creates what is missing.
 
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, relative, resolve, sep } from 'node:path';
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { stringify } from 'yaml';
 
 import { CONFIG_FILE, DEFAULT_LABELS, HARNESSES, loadConfig } from './config.js';
-import { plantillaProblema } from './harnesses/custom.js';
+import { templateProblem } from './harnesses/custom.js';
 import { agentDir, harness as resolver } from './harnesses/index.js';
 import { ensureLabels } from './labels.js';
 
@@ -21,12 +21,12 @@ const AGENT_TEMPLATES = join(TEMPLATES_DIR, 'agents');
 const SKILL_TEMPLATES = join(TEMPLATES_DIR, 'skills');
 const PR_TEMPLATE = join(TEMPLATES_DIR, 'pr-template.md');
 
-// Rutas relativas (con /) de todos los ficheros de una carpeta, a cualquier profundidad.
+// Relative paths (with /) of all the files in a folder, at any depth.
 function archivosDe(dir, base = dir) {
   const out = [];
-  for (const entrada of readdirSync(dir, { withFileTypes: true })) {
-    const abs = join(dir, entrada.name);
-    if (entrada.isDirectory()) out.push(...archivosDe(abs, base));
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const abs = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...archivosDe(abs, base));
     else out.push(relative(base, abs).split(sep).join(posix.sep));
   }
   return out;
@@ -36,14 +36,14 @@ const GITIGNORE_ADDITIONS = ['.factory/*', '!.factory/pr-template.md'];
 
 const PR_TEMPLATE_DEST = '.factory/pr-template.md';
 
-// Fin de línea fijo: el repo guarda LF y el checkout lo respeta aunque core.autocrlf=true (issue #39).
+// Fixed line ending: the repo stores LF and checkout respects it even with core.autocrlf=true (issue #39).
 const GITATTRIBUTES_DEST = '.gitattributes';
-export const GITATTRIBUTES_CONTENIDO = '* text=auto eol=lf\n';
+export const GITATTRIBUTES_CONTENT = '* text=auto eol=lf\n';
 
-// Harness que se propone si no se responde nada.
+// Harness proposed if nothing is answered.
 const HARNESS_POR_DEFECTO = 'claude';
 
-// Pasos por defecto. Los comandos de `setup` y `gates` se piden al usuario.
+// Default steps. The `setup` and `gates` commands are asked from the user.
 export function defaultSteps(gatesCommands) {
   return [
     { name: 'triage', agent: 'triage', needs_info: true },
@@ -80,9 +80,9 @@ export function factoryYaml(repo, harness, setupCommands, gatesCommands, harness
   });
 }
 
-// Permisos de Claude: allow mínimo (lectura, edición, git de solo lectura y los gates) y deny explícito.
-// git de solo lectura deja a review comprobar el alcance del diff; commit, push y reset siguen denegados.
-// Una ejecución desatendida no espera aprobación gracias a `--permission-prompts none` (adaptador claude).
+// Claude permissions: minimal allow (read, edit, read-only git and the gates) and an explicit deny.
+// Read-only git lets review check the diff scope; commit, push and reset stay denied.
+// An unattended run does not wait for approval thanks to `--permission-prompts none` (claude adapter).
 export function claudeSettings(gatesCommands = []) {
   const allow = [
     'Read',
@@ -111,65 +111,65 @@ export function claudeSettings(gatesCommands = []) {
   return `${JSON.stringify({ permissions: { allow, deny } }, null, 2)}\n`;
 }
 
-// Busca una regla `* ... text=auto ... eol=lf` (la que escribe init) entre las líneas útiles.
-export function tieneReglaEol(texto) {
-  return texto
+// Looks for a rule `* ... text=auto ... eol=lf` (the one init writes) among the useful lines.
+export function hasEolRule(text) {
+  return text
     .split(/\r?\n/)
-    .map((linea) => linea.trim())
-    .filter((linea) => linea && !linea.startsWith('#'))
-    .some((linea) => {
-      const [patron, ...atributos] = linea.split(/\s+/);
-      return patron === '*' && atributos.includes('text=auto') && atributos.includes('eol=lf');
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'))
+    .some((line) => {
+      const [pattern, ...attributes] = line.split(/\s+/);
+      return pattern === '*' && attributes.includes('text=auto') && attributes.includes('eol=lf');
     });
 }
 
-// Escribe el archivo salvo que ya exista y no haya --force; si existe y no coincide, lo anota en `difieren`.
-function escribirArchivo(
+// Writes the file unless it already exists and there is no --force; if it exists and does not match, notes it in `differing`.
+function writeManaged(
   cwd,
-  ruta,
-  contenido,
+  filePath,
+  content,
   force,
-  difieren,
-  coincide = (texto) => texto === contenido,
+  differing,
+  matches = (text) => text === content,
 ) {
-  const abs = join(cwd, ruta);
+  const abs = join(cwd, filePath);
   if (existsSync(abs) && !force) {
-    if (!coincide(readFileSync(abs, 'utf8'))) difieren.push(ruta);
+    if (!matches(readFileSync(abs, 'utf8'))) differing.push(filePath);
     return false;
   }
   mkdirSync(dirname(abs), { recursive: true });
-  writeFileSync(abs, contenido);
+  writeFileSync(abs, content);
   return true;
 }
 
-// Añade al .gitignore las líneas que falten. Idempotente.
+// Appends the missing lines to .gitignore. Idempotent.
 function actualizarGitignore(cwd) {
   const file = join(cwd, '.gitignore');
-  let texto = existsSync(file) ? readFileSync(file, 'utf8') : '';
-  let modificado = false;
-  for (const linea of GITIGNORE_ADDITIONS) {
-    if (texto.split(/\r?\n/).includes(linea)) continue;
-    if (texto.length && !texto.endsWith('\n')) texto += '\n';
-    texto += `${linea}\n`;
-    modificado = true;
+  let text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  let modified = false;
+  for (const line of GITIGNORE_ADDITIONS) {
+    if (text.split(/\r?\n/).includes(line)) continue;
+    if (text.length && !text.endsWith('\n')) text += '\n';
+    text += `${line}\n`;
+    modified = true;
   }
-  if (modificado || !existsSync(file)) writeFileSync(file, texto);
-  return modificado;
+  if (modified || !existsSync(file)) writeFileSync(file, text);
+  return modified;
 }
 
-function splitCommands(texto) {
-  return texto
+function splitCommands(text) {
+  return text
     .split(',')
     .map((c) => c.trim())
     .filter((c) => c.length > 0);
 }
 
-function leerStdin() {
+function readStdin() {
   return new Promise((resolve) => {
-    const lineas = [];
+    const lines = [];
     const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
-    rl.on('line', (linea) => lineas.push(linea.trim()));
-    rl.on('close', () => resolve(lineas));
+    rl.on('line', (line) => lines.push(line.trim()));
+    rl.on('close', () => resolve(lines));
   });
 }
 
@@ -177,12 +177,12 @@ export const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
 const BANDERAS_DE_CONFIG = ['harness', 'repo', 'setup', 'gates', 'command'];
 
-// Repo ya configurado: factory.yaml es del usuario, se lee y no se reescribe.
-function desdeConfig(cwd, opts) {
-  const banderas = BANDERAS_DE_CONFIG.filter((b) => opts[b] !== undefined);
-  if (banderas.length) {
+// Repo already configured: factory.yaml belongs to the user, it is read and not rewritten.
+function fromConfig(cwd, opts) {
+  const flags = BANDERAS_DE_CONFIG.filter((b) => opts[b] !== undefined);
+  if (flags.length) {
     throw new Error(
-      `Ya existe ${CONFIG_FILE}: ${banderas.map((b) => `--${b}`).join(', ')} solo vale con --force, que lo sobrescribe.`,
+      `${CONFIG_FILE} already exists: ${flags.map((b) => `--${b}`).join(', ')} is only valid with --force, which overwrites it.`,
     );
   }
   const config = loadConfig(cwd);
@@ -197,48 +197,48 @@ function desdeConfig(cwd, opts) {
   };
 }
 
-// Valores que pueden venir por bandera; lo que falte se pregunta por stdin.
-async function desdeAsistente(opts) {
+// Values that may come from a flag; whatever is missing is asked for via stdin.
+async function fromAssistant(opts) {
   let harness = opts.harness;
   let repo = opts.repo;
   let setupTexto = opts.setup;
   let gatesTexto = opts.gates;
-  let plantilla = opts.command;
+  let template = opts.command;
 
-  const faltaPlantilla = () => (harness ?? '') === 'custom' && plantilla === undefined;
+  const missingTemplate = () => (harness ?? '') === 'custom' && template === undefined;
   let respuestas = [];
   if (
     !harness ||
     !repo ||
     setupTexto === undefined ||
     gatesTexto === undefined ||
-    faltaPlantilla()
+    missingTemplate()
   ) {
-    respuestas = await leerStdin();
+    respuestas = await readStdin();
   }
   let i = 0;
-  const siguiente = (porDefecto) => {
-    const valor = respuestas[i++];
-    return valor === undefined || valor === '' ? porDefecto : valor;
+  const next = (porDefecto) => {
+    const value = respuestas[i++];
+    return value === undefined || value === '' ? porDefecto : value;
   };
 
-  if (!harness) harness = siguiente(HARNESS_POR_DEFECTO);
+  if (!harness) harness = next(HARNESS_POR_DEFECTO);
   if (!HARNESSES.includes(harness)) {
-    throw new Error(`Harness desconocido: ${harness}. Debe ser uno de: ${HARNESSES.join(', ')}.`);
+    throw new Error(`Unknown harness: ${harness}. Must be one of: ${HARNESSES.join(', ')}.`);
   }
-  if (!repo) repo = siguiente('');
+  if (!repo) repo = next('');
   if (!REPO_RE.test(repo)) {
-    throw new Error(`Repo inválido: ${repo}. Debe tener la forma owner/repo.`);
+    throw new Error(`Invalid repo: ${repo}. Must have the form owner/repo.`);
   }
-  if (setupTexto === undefined) setupTexto = siguiente('');
-  if (gatesTexto === undefined) gatesTexto = siguiente('');
-  if (faltaPlantilla()) plantilla = siguiente('');
+  if (setupTexto === undefined) setupTexto = next('');
+  if (gatesTexto === undefined) gatesTexto = next('');
+  if (missingTemplate()) template = next('');
 
   if (harness === 'custom') {
-    const problema = plantillaProblema(plantilla);
-    if (problema) throw new Error(problema);
-  } else if (plantilla !== undefined) {
-    throw new Error('--command solo vale con --harness custom.');
+    const problem = templateProblem(template);
+    if (problem) throw new Error(problem);
+  } else if (template !== undefined) {
+    throw new Error('--command is only valid with --harness custom.');
   }
 
   const setupCommands = splitCommands(setupTexto);
@@ -253,7 +253,7 @@ async function desdeAsistente(opts) {
       harness,
       setupCommands,
       gatesCommands,
-      harness === 'custom' ? plantilla : null,
+      harness === 'custom' ? template : null,
     ),
   };
 }
@@ -262,100 +262,100 @@ export async function init(cwd, opts = {}) {
   const { force = false } = opts;
   const configFile = join(cwd, CONFIG_FILE);
   const { harness, repo, labels, gatesCommands, yaml } =
-    existsSync(configFile) && !force ? desdeConfig(cwd, opts) : await desdeAsistente(opts);
+    existsSync(configFile) && !force ? fromConfig(cwd, opts) : await fromAssistant(opts);
 
-  const adaptador = resolver(harness);
-  // factory solo carga los agentes de la carpeta del harness: otra carpeta quedaría sin uso.
-  // Un harness sin carpeta de agentes (custom) los gestiona su plantilla de comando.
-  const agentesDestino = agentDir(harness);
-  if (opts.agentsDir && posix.normalize(opts.agentsDir) !== agentesDestino) {
+  const adapter = resolver(harness);
+  // factory only loads the agents from the harness folder: another folder would go unused.
+  // A harness without an agents folder (custom) has its agents managed by its command template.
+  const agentsDestination = agentDir(harness);
+  if (opts.agentsDir && posix.normalize(opts.agentsDir) !== agentsDestination) {
     throw new Error(
-      agentesDestino
-        ? `--agents solo admite ${agentesDestino}: factory carga los agentes de esa carpeta.`
-        : `--agents no aplica al harness ${harness}: sus agentes los gestiona su plantilla de comando.`,
+      agentsDestination
+        ? `--agents only accepts ${agentsDestination}: factory loads the agents from that folder.`
+        : `--agents does not apply to harness ${harness}: its agents are managed by its command template.`,
     );
   }
-  if (opts.skillsDir && !adaptador.dirs.skills) {
-    throw new Error(`--skills no aplica al harness ${harness}: no tiene skills.`);
+  if (opts.skillsDir && !adapter.dirs.skills) {
+    throw new Error(`--skills does not apply to harness ${harness}: it has no skills.`);
   }
-  const omitidos = [];
-  const difieren = [];
+  const skipped = [];
+  const differing = [];
 
   if (opts.skillsDir && !existsSync(resolve(cwd, opts.skillsDir))) {
-    throw new Error(`No existe la carpeta de skills: ${opts.skillsDir}`);
+    throw new Error(`The skills folder does not exist: ${opts.skillsDir}`);
   }
 
-  // 1. factory.yaml: solo si no existía o hay --force.
+  // 1. factory.yaml: only if it did not exist or --force is given.
   if (yaml) writeFileSync(configFile, yaml);
 
-  // 2. Agentes por defecto en la carpeta del harness (sin --force no se sobrescriben).
-  const creados = [];
-  if (agentesDestino) {
-    for (const archivo of readdirSync(AGENT_TEMPLATES).filter((f) => f.endsWith('.md'))) {
-      const ruta = posix.join(agentesDestino, archivo);
-      const contenido = readFileSync(join(AGENT_TEMPLATES, archivo), 'utf8');
-      if (escribirArchivo(cwd, ruta, contenido, force, difieren)) creados.push(ruta);
+  // 2. Default agents in the harness folder (without --force they are not overwritten).
+  const created = [];
+  if (agentsDestination) {
+    for (const fileName of readdirSync(AGENT_TEMPLATES).filter((f) => f.endsWith('.md'))) {
+      const filePath = posix.join(agentsDestination, fileName);
+      const content = readFileSync(join(AGENT_TEMPLATES, fileName), 'utf8');
+      if (writeManaged(cwd, filePath, content, force, differing)) created.push(filePath);
     }
   }
 
-  // 3. Permisos del harness (solo Claude: .claude/settings.json).
-  const settingsCreado =
-    !!adaptador.permissions &&
-    escribirArchivo(cwd, adaptador.permissions, claudeSettings(gatesCommands), force, difieren);
+  // 3. Harness permissions (Claude only: .claude/settings.json).
+  const settingsCreated =
+    !!adapter.permissions &&
+    writeManaged(cwd, adapter.permissions, claudeSettings(gatesCommands), force, differing);
 
-  // 4. Skills por defecto en la carpeta de skills del harness (sin --force no se sobrescriben).
+  // 4. Default skills in the harness skills folder (without --force they are not overwritten).
   const skills = [];
-  if (adaptador.dirs?.skills) {
+  if (adapter.dirs?.skills) {
     for (const rel of archivosDe(SKILL_TEMPLATES)) {
-      const ruta = posix.join(adaptador.dirs.skills, rel);
-      const contenido = readFileSync(join(SKILL_TEMPLATES, rel), 'utf8');
-      if (escribirArchivo(cwd, ruta, contenido, force, difieren)) skills.push(ruta);
+      const filePath = posix.join(adapter.dirs.skills, rel);
+      const content = readFileSync(join(SKILL_TEMPLATES, rel), 'utf8');
+      if (writeManaged(cwd, filePath, content, force, differing)) skills.push(filePath);
     }
   }
 
-  // 4b. Skills (opcional): cada entrada de la carpeta indicada va a la carpeta de skills del harness.
+  // 4b. Skills (optional): each entry of the given folder goes to the harness skills folder.
   if (opts.skillsDir) {
-    const origen = resolve(cwd, opts.skillsDir);
-    const destino = join(cwd, adaptador.dirs.skills);
-    mkdirSync(destino, { recursive: true });
-    for (const entrada of readdirSync(origen)) {
-      const ruta = posix.join(adaptador.dirs.skills, entrada);
-      if (existsSync(join(cwd, ruta)) && !force) {
-        omitidos.push(ruta);
+    const source = resolve(cwd, opts.skillsDir);
+    const destination = join(cwd, adapter.dirs.skills);
+    mkdirSync(destination, { recursive: true });
+    for (const entry of readdirSync(source)) {
+      const filePath = posix.join(adapter.dirs.skills, entry);
+      if (existsSync(join(cwd, filePath)) && !force) {
+        skipped.push(filePath);
         continue;
       }
-      cpSync(join(origen, entrada), join(cwd, ruta), { recursive: true, force: true });
-      skills.push(ruta);
+      cpSync(join(source, entry), join(cwd, filePath), { recursive: true, force: true });
+      skills.push(filePath);
     }
   }
 
-  // 5. Plantilla de PR.
-  const templateCreado = escribirArchivo(
+  // 5. PR template.
+  const templateCreated = writeManaged(
     cwd,
     PR_TEMPLATE_DEST,
     readFileSync(PR_TEMPLATE, 'utf8'),
     force,
-    difieren,
+    differing,
   );
 
-  // 6. .gitignore (idempotente).
-  const gitignoreModificado = actualizarGitignore(cwd);
+  // 6. .gitignore (idempotent).
+  const gitignoreModified = actualizarGitignore(cwd);
 
-  // 6b. .gitattributes: uno existente solo difiere si le falta la regla de fin de línea.
-  const gitattributesCreado = escribirArchivo(
+  // 6b. .gitattributes: an existing one only differs if it lacks the line-ending rule.
+  const gitattributesCreated = writeManaged(
     cwd,
     GITATTRIBUTES_DEST,
-    GITATTRIBUTES_CONTENIDO,
+    GITATTRIBUTES_CONTENT,
     force,
-    difieren,
-    tieneReglaEol,
+    differing,
+    hasEolRule,
   );
 
-  // 7. Labels que faltan en GitHub. Si no se pueden crear, se avisa sin deshacer lo escrito.
-  let labelsCreados = [];
+  // 7. Labels missing on GitHub. If they cannot be created, a warning is given without undoing what was written.
+  let labelsCreated = [];
   let labelsError = null;
   try {
-    labelsCreados = ensureLabels({ repo, labels })
+    labelsCreated = ensureLabels({ repo, labels })
       .filter((l) => l.missing)
       .map((l) => l.name);
   } catch (err) {
@@ -365,19 +365,19 @@ export async function init(cwd, opts = {}) {
   return {
     repo,
     harness,
-    sinVerificar: !adaptador.verified,
+    sinVerificar: !adapter.verified,
     configFile: yaml ? CONFIG_FILE : null,
-    creados,
-    omitidos,
-    difieren,
+    created,
+    skipped,
+    differing,
     skills,
-    settingsCreado,
-    settingsRuta: adaptador.permissions,
-    templateCreado,
-    gitignoreModificado,
-    gitattributesCreado,
-    labelsCreados,
+    settingsCreated,
+    settingsPath: adapter.permissions,
+    templateCreated,
+    gitignoreModified,
+    gitattributesCreated,
+    labelsCreated,
     labelsError,
-    agentsDir: agentesDestino,
+    agentsDir: agentsDestination,
   };
 }

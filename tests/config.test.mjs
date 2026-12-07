@@ -8,110 +8,110 @@ const steps = (...s) => ({ ...BASE_CONFIG, pipeline: { steps: s } });
 
 const INVALID = [
   [
-    'nombres de paso duplicados',
+    'duplicate step names',
     steps({ name: 'a', agent: 'a' }, { name: 'a', agent: 'b' }),
-    /paso `a`: nombre repetido/,
+    /step `a`: duplicate name/,
   ],
   [
-    'on_fail hacia un paso posterior',
+    'on_fail pointing to a later step',
     steps({ name: 'a', agent: 'a', on_fail: 'b' }, { name: 'b', agent: 'b' }),
-    /`on_fail` debe apuntar a un paso anterior/,
+    /`on_fail` must point to an earlier step/,
   ],
   [
-    'on_fail hacia sí mismo',
+    'on_fail pointing to itself',
     steps({ name: 'a', agent: 'a', on_fail: 'a' }),
-    /`on_fail` debe apuntar a un paso anterior/,
+    /`on_fail` must point to an earlier step/,
   ],
   [
-    'on_fail hacia un paso inexistente',
+    'on_fail pointing to a step that does not exist',
     steps({ name: 'a', agent: 'a' }, { name: 'b', agent: 'b', on_fail: 'zz' }),
-    /`zz` no lo es/,
+    /`zz` is not/,
   ],
   [
-    'dos pasos con pr: true',
+    'two steps with pr: true',
     steps({ name: 'a', agent: 'a', pr: true }, { name: 'b', agent: 'b', pr: true }),
-    /solo un paso puede tener `pr: true`/,
+    /only one step can have `pr: true`/,
   ],
   [
-    'pr: true en un paso command',
+    'pr: true on a command step',
     steps({ name: 'a', command: ['x'], pr: true }),
-    /`pr: true` solo vale en un paso `agent`/,
+    /`pr: true` is only valid in an `agent` step/,
   ],
   [
-    'agent y command a la vez',
+    'agent and command at the same time',
     steps({ name: 'a', agent: 'a', command: ['x'] }),
-    /tiene `agent` y `command` a la vez/,
+    /has both `agent` and `command`/,
   ],
-  ['paso sin agent ni command', steps({ name: 'a' }), /necesita `agent` o `command`/],
-  ['command vacío', steps({ name: 'a', command: [] }), /`command` debe ser una lista/],
+  ['step without agent or command', steps({ name: 'a' }), /needs `agent` or `command`/],
+  ['empty command', steps({ name: 'a', command: [] }), /`command` must be a list/],
   [
-    'mención sin @',
+    'mention without @',
     { ...BASE_CONFIG, pr: { reviewers: ['claude'] } },
-    /menciones sin formato @usuario: "claude"/,
+    /mentions not in @user format: "claude"/,
   ],
   [
-    'reviewers inválido',
-    { ...BASE_CONFIG, pr: { reviewers: 'todos' } },
-    /`pr.reviewers` debe ser `auto`, `none`/,
+    'invalid reviewers',
+    { ...BASE_CONFIG, pr: { reviewers: 'everyone' } },
+    /`pr.reviewers` must be `auto`, `none`/,
   ],
   [
-    'bloque agents',
+    'agents block',
     { ...BASE_CONFIG, agents: { triage: { file: 'x' } } },
-    /el bloque `agents` ya no existe/,
+    /the `agents` block no longer exists/,
   ],
-  ['concurrency', { ...BASE_CONFIG, concurrency: 2 }, /`concurrency` ya no existe/],
+  ['concurrency', { ...BASE_CONFIG, concurrency: 2 }, /`concurrency` no longer exists/],
   [
-    'clave desconocida en un paso',
+    'unknown key in a step',
     steps({ name: 'a', agent: 'a', artifact: 'x' }),
-    /clave desconocida `pipeline.steps\[0\].artifact`/,
+    /unknown key `pipeline.steps\[0\].artifact`/,
   ],
-  ['sin repo', { base: 'main' }, /`repo` es obligatorio/],
-  ['harness desconocido', { ...BASE_CONFIG, harness: 'cursor' }, /`harness` debe ser uno de/],
+  ['no repo', { base: 'main' }, /`repo` is required/],
+  ['unknown harness', { ...BASE_CONFIG, harness: 'cursor' }, /`harness` must be one of/],
   [
-    'setup no es lista',
+    'setup is not a list',
     { ...BASE_CONFIG, pipeline: { setup: 'npm ci' } },
-    /`pipeline.setup` debe ser una lista/,
+    /`pipeline.setup` must be a list/,
   ],
   [
-    'timeout negativo',
+    'negative timeout',
     steps({ name: 'a', agent: 'a', timeout_minutes: -1 }),
-    /`timeout_minutes` debe ser un número mayor que 0/,
+    /`timeout_minutes` must be a number greater than 0/,
   ],
   [
-    'labels repetidos sin distinguir mayúsculas',
+    'duplicate labels ignoring case',
     { ...BASE_CONFIG, labels: { review: 'Factory-Ready' } },
-    /repite el label de `labels.ready`/,
+    /repeats the label of `labels.ready`/,
   ],
 ];
 
 for (const [name, config, expected] of INVALID) {
-  test(`config inválida: ${name}`, (t) => {
+  test(`invalid config: ${name}`, (t) => {
     const sb = sandbox(t, { config, issues: ISSUE });
     const r = sb.run(['1', '--dry-run']);
-    assert.equal(r.code, 1, `debería fallar:\n${r.stdout}`);
-    assert.match(r.stderr, /factory\.yaml no es válido/);
+    assert.equal(r.code, 1, `should fail:\n${r.stdout}`);
+    assert.match(r.stderr, /factory\.yaml is not valid/);
     assert.match(r.stderr, expected);
-    assert.deepEqual(sb.ghCalls(), [], 'no debe llamar a gh con una config inválida');
+    assert.deepEqual(sb.ghCalls(), [], 'must not call gh with an invalid config');
   });
 }
 
-test('config inválida: lista todos los problemas a la vez', (t) => {
+test('invalid config: lists all the problems at once', (t) => {
   const sb = sandbox(t, { config: { concurrency: 2, harness: 'x' }, issues: ISSUE });
   const r = sb.run(['1', '--dry-run']);
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /`repo` es obligatorio/);
-  assert.match(r.stderr, /`concurrency` ya no existe/);
-  assert.match(r.stderr, /`harness` debe ser uno de/);
+  assert.match(r.stderr, /`repo` is required/);
+  assert.match(r.stderr, /`concurrency` no longer exists/);
+  assert.match(r.stderr, /`harness` must be one of/);
 });
 
-test('config inválida: YAML mal formado', (t) => {
-  const sb = sandbox(t, { config: 'repo: [sin cerrar\n', issues: ISSUE });
+test('invalid config: malformed YAML', (t) => {
+  const sb = sandbox(t, { config: 'repo: [unclosed\n', issues: ISSUE });
   const r = sb.run(['1', '--dry-run']);
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /YAML inválido/);
+  assert.match(r.stderr, /invalid YAML/);
 });
 
-test('config válida: menciones entre comillas, auto y none', (t) => {
+test('valid config: quoted mentions, auto and none', (t) => {
   for (const reviewers of [['@claude', '@copilot', '@renovate[bot]'], 'auto', 'none']) {
     const sb = sandbox(t, {
       config: { ...BASE_CONFIG, pr: { reviewers, draft: true } },
@@ -123,14 +123,14 @@ test('config válida: menciones entre comillas, auto y none', (t) => {
   }
 });
 
-test('config inválida: scope debe apuntar a un paso anterior y read_only ser booleano', (t) => {
+test('invalid config: scope must point to an earlier step and read_only must be a boolean', (t) => {
   const sb = sandbox(t, {
     config: {
       repo: 'acme/widgets',
       pipeline: {
         steps: [
           { name: 'a', agent: 'a', scope: 'b' },
-          { name: 'b', agent: 'b', read_only: 'si' },
+          { name: 'b', agent: 'b', read_only: 'yes' },
         ],
       },
     },
@@ -138,6 +138,6 @@ test('config inválida: scope debe apuntar a un paso anterior y read_only ser bo
   });
   const r = sb.run(['1', '--dry-run']);
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /`scope` debe apuntar a un paso anterior/);
-  assert.match(r.stderr, /`read_only` debe ser true o false/);
+  assert.match(r.stderr, /`scope` must point to an earlier step/);
+  assert.match(r.stderr, /`read_only` must be true or false/);
 });

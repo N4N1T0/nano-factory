@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// `codex` falso para los tests. Lee la entrada estándar completa (el agente y el
-// prompt concatenados), la registra en FAKE_CODEX_LOG junto con sus argumentos y
-// escribe un veredicto `pass` en FACTORY_RUN_DIR/build.json. Asume un único paso
-// de agente llamado `build`, que es lo que usan los tests.
+// Fake `codex` for the tests. Reads the whole standard input (the agent and the
+// prompt concatenated), records it in FAKE_CODEX_LOG together with its arguments and
+// writes a `pass` verdict to FACTORY_RUN_DIR/build.json. It assumes a single agent step
+// called `build`, which is what the tests use.
 
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

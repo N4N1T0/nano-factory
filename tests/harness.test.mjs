@@ -1,4 +1,4 @@
-// Comprueba que los dobles del arnés se comportan como documenta tests/README.md.
+// Checks that the test doubles behave as tests/README.md documents.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -7,13 +7,13 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { isGhWrite, sandbox } from './helpers/sandbox.mjs';
 
-test('el origin bare tiene la rama base con factory.yaml', (t) => {
+test('the bare origin has the base branch with factory.yaml', (t) => {
   const sb = sandbox(t);
   const ls = sb.git('ls-tree', '--name-only', 'origin/main');
   assert.match(ls, /factory\.yaml/);
 });
 
-test('el claude falso sigue el guion y escribe el veredicto', (t) => {
+test('the fake claude follows the script and writes the verdict', (t) => {
   const sb = sandbox(t, {
     claude: { review: [{ verdict: 'fail' }, { verdict: 'pass', extra: { notes: 'ok' } }] },
   });
@@ -42,7 +42,7 @@ test('el claude falso sigue el guion y escribe el veredicto', (t) => {
   assert.equal(calls[0].env.FACTORY_RUN_DIR, runDir);
 });
 
-test('el claude falso puede no escribir el JSON y editar el worktree', (t) => {
+test('the fake claude can skip writing the JSON and edit the worktree', (t) => {
   const sb = sandbox(t, { claude: { implement: { missing: true, edit: { 'src/a.js': 'x' } } } });
   const runDir = join(sb.dir, 'run');
   mkdirSync(runDir);
@@ -54,7 +54,7 @@ test('el claude falso puede no escribir el JSON y editar el worktree', (t) => {
   assert.equal(readFileSync(join(sb.repo, 'src', 'a.js'), 'utf8'), 'x');
 });
 
-test('isGhWrite distingue lecturas de escrituras', () => {
+test('isGhWrite tells reads from writes', () => {
   assert.equal(isGhWrite(['issue', 'view', '1']), false);
   assert.equal(isGhWrite(['api', 'user']), false);
   assert.equal(isGhWrite(['api', '-X', 'GET', 'repos/a/b']), false);

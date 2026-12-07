@@ -1,7 +1,7 @@
-// Pipeline de un issue: worktree, setup, bucle de pasos con on_fail,
-// context.md, variables FACTORY_* y finalización (factory-review / factory-failed).
-// Los pasos `command` se ejecutan en la shell del sistema. Los pasos `agent`
-// se lanzan a través del adaptador del harness (spawn sin shell).
+// Pipeline of an issue: worktree, setup, step loop with on_fail,
+// context.md, FACTORY_* variables and finalization (factory-review / factory-failed).
+// `command` steps run in the system shell. `agent` steps are launched through the
+// harness adapter (spawn without a shell).
 
 import { spawnSync } from 'node:child_process';
 import {
@@ -14,12 +14,7 @@ import {
   writeSync,
 } from 'node:fs';
 import { resolve } from 'node:path';
-import {
-  aplicarAlcance,
-  escribirContexto,
-  leerArtefactoOLog,
-  leerVeredicto,
-} from './artefactos.js';
+import { applyScope, readArtifactOrLog, readVerdict, writeContext } from './artifacts.js';
 import { binCommand } from './bin.js';
 import { createWorktree, git, removeWorktree, snapshotTree } from './git.js';
 import { harness } from './harnesses/index.js';
@@ -35,16 +30,16 @@ export class PipelineError extends Error {
   }
 }
 
-// biome-ignore lint/suspicious/noControlCharactersInRegex: se buscan justo esos caracteres
+// biome-ignore lint/suspicious/noControlCharactersInRegex: those exact characters are what we match
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
 
-// El reason lo escribe un agente que lee el issue: sin esto podría reescribir la terminal
-// o meter varias líneas en el resumen y el comentario.
+// The reason is written by an agent that reads the issue: without this it could rewrite
+// the terminal or put several lines into the summary and the comment.
 function oneLine(text) {
   return text.split('\n')[0].replace(CONTROL_CHARS, '');
 }
 
-// El volcado es de depuración: si el disco falla, el paso sigue sin él (null).
+// The dump is for debugging: if the disk fails, the step carries on without it (null).
 function openStreamDump(execDir, stepName) {
   try {
     mkdirSync(joinPath(execDir, 'stream'), { recursive: true });
@@ -58,12 +53,12 @@ function timestamp() {
   return new Date().toISOString().replace(/[:.]/g, '-').replace(/T/, '-').slice(0, 19); // 2026-12-02-12-00-00
 }
 
-// Directorio del worktree del issue.
+// Directory of the issue's worktree.
 export function worktreeDirPath(workdir, number) {
   return resolve(workdir, `issue-${number}`);
 }
 
-// Directorio de ejecución: .factory/work/executions/<N>/<timestamp>.
+// Execution directory: .factory/work/executions/<N>/<timestamp>.
 export function execDirPath(workdir, number) {
   return resolve(workdir, 'executions', String(number), timestamp());
 }
@@ -102,17 +97,15 @@ function runCommandStep(step, { worktree: wd, execDir, env }) {
     if (r.stdout) lines.push(r.stdout);
     if (r.stderr) lines.push(`[stderr]\n${r.stderr}`);
     if (r.code !== 0) {
-      lines.push(`código de salida: ${r.code}`);
+      lines.push(`exit code: ${r.code}`);
       const log = lines.join('\n');
       writeFileSync(joinPath(execDir, `${step.name}.log`), `${log}\n`);
       const shown = command.split('\n')[0];
-      const reason = r.timedOut
-        ? `"${shown}" superó el tiempo de espera`
-        : `"${shown}" salió con código ${r.code}`;
+      const reason = r.timedOut ? `"${shown}" timed out` : `"${shown}" exited with code ${r.code}`;
       return { verdict: 'fail', log, reason, timedOut: r.timedOut };
     }
   }
-  // Si el paso pasa, se borra cualquier .log previo del mismo paso.
+  // If the step passes, any previous .log of the same step is deleted.
   const logFile = joinPath(execDir, `${step.name}.log`);
   if (existsSync(logFile)) {
     try {
@@ -132,20 +125,20 @@ async function runAgentStep(
   if (!adapter?.command) {
     return {
       verdict: 'fail',
-      log: `no hay comando de agente para el harness "${harnessName ?? 'claude'}"`,
+      log: `there is no agent command for harness "${harnessName ?? 'claude'}"`,
     };
   }
 
-  // Captura el estado del worktree antes del paso para detectar ediciones no autorizadas.
+  // Captures the worktree state before the step to detect unauthorized edits.
   const statusBefore = git(['status', '--porcelain'], { cwd: wd }).stdout;
 
-  // El archivo del agente vive en la carpeta del harness dentro del worktree.
-  const agentesDir = adapter.dirs?.agents;
+  // The agent file lives in the harness folder inside the worktree.
+  const agentsDir = adapter.dirs?.agents;
   let launch;
   try {
     launch = adapter.command({
       agentName: step.agent,
-      agentFile: agentesDir ? joinPath(wd, agentesDir, `${step.agent}.md`) : null,
+      agentFile: agentsDir ? joinPath(wd, agentsDir, `${step.agent}.md`) : null,
       promptFile: joinPath(execDir, 'context.md'),
       permissionsFile: adapter.permissions ? joinPath(wd, adapter.permissions) : null,
       template: harnessCommand,
@@ -154,8 +147,8 @@ async function runAgentStep(
     return { verdict: 'fail', log: err.message };
   }
 
-  // Un comando con shell (custom) se ejecuta tal cual; los demás resuelven su binario
-  // (FACTORY_<NOMBRE>_BIN sustituye el binario en los tests).
+  // A command with shell (custom) runs as is; the others resolve their binary
+  // (FACTORY_<NAME>_BIN replaces the binary in the tests).
   const resolved = launch.shell ? launch : binCommand(launch.cmd, launch.args);
 
   const prefix = `#${number} [${step.name}]`;
@@ -180,7 +173,7 @@ async function runAgentStep(
           }
         }
         const formatted = adapter.formatLine ? adapter.formatLine(line) : line;
-        if (formatted === null) return; // el formateador oculta la línea
+        if (formatted === null) return; // the formatter hides the line
         process.stdout.write(`${prefix} ${formatted}\n`);
       },
     });
@@ -191,12 +184,12 @@ async function runAgentStep(
   if (r.timedOut) {
     return {
       verdict: 'fail',
-      log: `el paso "${step.name}" superó el tiempo de espera`,
+      log: `step "${step.name}" timed out`,
       timedOut: true,
     };
   }
   if (r.code !== 0) {
-    return { verdict: 'fail', log: `el agente salió con código ${r.code}\n${r.stderr || ''}` };
+    return { verdict: 'fail', log: `the agent exited with code ${r.code}\n${r.stderr || ''}` };
   }
 
   if (step.read_only) {
@@ -204,18 +197,18 @@ async function runAgentStep(
     if (statusAfter !== statusBefore) {
       return {
         verdict: 'fail',
-        log: `el paso "${step.name}" modificó el worktree.`,
+        log: `step "${step.name}" modified the worktree.`,
       };
     }
   }
 
-  const verdict = leerVeredicto(execDir, step.name);
+  const verdict = readVerdict(execDir, step.name);
   if (verdict === null) {
-    return { verdict: 'fail', log: `el paso "${step.name}" no escribió "${step.name}.json"` };
+    return { verdict: 'fail', log: `step "${step.name}" did not write "${step.name}.json"` };
   }
   if (step.scope && verdict.verdict === 'pass') {
-    const alcance = { paso: step.name, desde: step.scope, dir: wd, baselineTree, prefix };
-    return aplicarAlcance(execDir, alcance) ?? verdict;
+    const scopeCheck = { step: step.name, from: step.scope, dir: wd, baselineTree, prefix };
+    return applyScope(execDir, scopeCheck) ?? verdict;
   }
   return verdict;
 }
@@ -235,19 +228,19 @@ export async function processIssue(config, issue, { force } = {}) {
     FACTORY_PROMPT_FILE: joinPath(execDir, 'context.md'),
   };
 
-  // 1. Worktree (limpiar si --force).
+  // 1. Worktree (clean it if --force).
   if (force) removeWorktree(wtd, branchFor(number));
 
   const fetch = git(['fetch', 'origin', config.base]);
   if (fetch.code !== 0) {
-    throw new PipelineError(`no se pudo hacer fetch de origin/${config.base}`, {
+    throw new PipelineError(`could not fetch origin/${config.base}`, {
       log: fetch.stderr,
     });
   }
 
   const wt = createWorktree(wtd, branchFor(number), `origin/${config.base}`);
   if (wt.code !== 0) {
-    throw new PipelineError(`no se pudo crear el worktree para el issue ${number}`, {
+    throw new PipelineError(`could not create the worktree for issue ${number}`, {
       log: wt.stderr,
     });
   }
@@ -275,11 +268,11 @@ export async function processIssue(config, issue, { force } = {}) {
 
   const baselineTree = snapshotTree(wtd);
 
-  // 3. Bucle de pasos.
+  // 3. Step loop.
   const steps = config.pipeline.steps;
   const maxIterations = config.pipeline.max_iterations;
   let stepIndex = 0;
-  let loopBacks = 0; // vueltas on_fail contadas por issue, no por paso
+  let loopBacks = 0; // on_fail loop-backs counted per issue, not per step
 
   while (stepIndex < steps.length) {
     const step = steps[stepIndex];
@@ -287,10 +280,10 @@ export async function processIssue(config, issue, { force } = {}) {
     const prBlock = step.pr
       ? prContext(config, issue, resolveReviewers(config, { base: config.base }))
       : null;
-    escribirContexto(execDir, issue, step, config.base, prBlock);
+    writeContext(execDir, issue, step, config.base, prBlock);
 
     const prefix = `#${number} [${step.name}]`;
-    process.stdout.write(`${prefix} inicio\n`);
+    process.stdout.write(`${prefix} start\n`);
     let result;
     if (step.type === 'command') {
       result = runCommandStep(step, { worktree: wtd, execDir, env });
@@ -317,7 +310,7 @@ export async function processIssue(config, issue, { force } = {}) {
       if (step.needs_info) {
         return {
           outcome: 'needs_info',
-          log: `el paso "${step.name}" solicitó más información (needs_info)${result.reason ? `: ${oneLine(result.reason)}` : ''}`,
+          log: `step "${step.name}" requested more information (needs_info)${result.reason ? `: ${oneLine(result.reason)}` : ''}`,
           worktreeDir: wtd,
           execDir,
           keepWorktree: true,
@@ -325,15 +318,15 @@ export async function processIssue(config, issue, { force } = {}) {
       }
     }
 
-    // Fallo (o needs_info en un paso sin `needs_info` → se trata como fallo).
+    // Failure (or needs_info in a step without `needs_info` → treated as a failure).
     if (step.on_fail) {
       if (loopBacks >= maxIterations) {
-        const artefact = leerArtefactoOLog(execDir, step.name);
+        const artifact = readArtifactOrLog(execDir, step.name);
         return {
           outcome: 'failed',
-          log: artefact
-            ? `se agotaron las vueltas (max_iterations: ${maxIterations})\n\n${artefact}`
-            : `se agotaron las vueltas (max_iterations: ${maxIterations})`,
+          log: artifact
+            ? `loop-backs exhausted (max_iterations: ${maxIterations})\n\n${artifact}`
+            : `loop-backs exhausted (max_iterations: ${maxIterations})`,
           worktreeDir: wtd,
           execDir,
           keepWorktree: true,
@@ -346,8 +339,7 @@ export async function processIssue(config, issue, { force } = {}) {
 
     return {
       outcome: 'failed',
-      log:
-        result.log || (result.reason && oneLine(result.reason)) || `el paso "${step.name}" falló`,
+      log: result.log || (result.reason && oneLine(result.reason)) || `step "${step.name}" failed`,
       worktreeDir: wtd,
       execDir,
       keepWorktree: true,
@@ -355,7 +347,7 @@ export async function processIssue(config, issue, { force } = {}) {
     };
   }
 
-  // Todos los pasos pasaron.
+  // All steps passed.
   if (!steps.some((s) => s.pr)) {
     removeWorktree(wtd);
     return { outcome: 'review', worktreeDir: wtd, execDir, keepWorktree: false };

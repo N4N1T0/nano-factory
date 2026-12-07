@@ -1,6 +1,6 @@
-// Adaptador del harness Codex (sin verificar).
-// Codex no tiene agentes nativos: el agente es su archivo en `.codex/agents/` y el
-// comando lo concatena con el prompt (context.md) y lo pasa por stdin a `codex exec -`.
+// Codex harness adapter (unverified).
+// Codex has no native agents: the agent is its file in `.codex/agents/` and the
+// command concatenates it with the prompt (context.md) and passes it through stdin to `codex exec -`.
 
 import { readFileSync } from 'node:fs';
 
@@ -15,7 +15,7 @@ export const codex = {
     try {
       agente = readFileSync(agentFile, 'utf8');
     } catch {
-      throw new Error(`no existe el agente ${agentFile}`);
+      throw new Error(`the agent file does not exist: ${agentFile}`);
     }
     const prompt = readFileSync(promptFile, 'utf8');
     return { cmd: 'codex', args: ['exec', '-'], stdin: `${agente}\n\n${prompt}` };

@@ -32,7 +32,7 @@ _Avoid_: iteration, retry.
 **Execution**: one complete attempt of the pipeline on an issue, from the claim to a final label. A `--force` starts a new execution.
 _Avoid_: run.
 
-**Artefact**: a file a step produces inside the execution directory.
+**Artifact**: a file a step produces inside the execution directory.
 
 **Retry**: a new execution on an issue that already had one, starting from scratch.
 

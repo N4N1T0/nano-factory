@@ -26,4 +26,4 @@ Closes #
 - [ ] No state outside GitHub labels and `.factory/`
 - [ ] Design decisions changed? `docs/handoff-diseno.md` updated in this PR
 - [ ] README, `GLOSSARY.md` or `tests/README.md` updated if behaviour or vocabulary changed
-- [ ] Code, comments and CLI messages in Spanish; Markdown in British English
+- [ ] Code, comments and CLI messages in English; Markdown in British English

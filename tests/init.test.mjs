@@ -8,19 +8,19 @@ import { sandbox } from './helpers/sandbox.mjs';
 
 const BASE = { config: null, issues: {} };
 
-function lee(sb, ruta) {
-  return readFileSync(join(sb.repo, ruta), 'utf8');
+function lee(sb, filePath) {
+  return readFileSync(join(sb.repo, filePath), 'utf8');
 }
 
-function plantillaAgente(nombre) {
-  return readFileSync(new URL(`../templates/agents/${nombre}.md`, import.meta.url), 'utf8');
+function agentTemplate(name) {
+  return readFileSync(new URL(`../templates/agents/${name}.md`, import.meta.url), 'utf8');
 }
 
-function pasos(cfg) {
+function steps(cfg) {
   return cfg.pipeline.steps;
 }
 
-test('factory init por banderas crea la configuración completa', (t) => {
+test('factory init with flags creates the full configuration', (t) => {
   const sb = sandbox(t, BASE);
   const r = sb.run([
     'init',
@@ -34,24 +34,24 @@ test('factory init por banderas crea la configuración completa', (t) => {
     'npm test, npm run lint',
   ]);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /factory init listo/);
+  assert.match(r.stdout, /factory init done/);
 
   const cfg = parse(lee(sb, 'factory.yaml'));
   assert.equal(cfg.repo, 'acme/widgets');
   assert.equal(cfg.harness, 'claude');
   assert.deepEqual(cfg.pipeline.setup, ['npm ci']);
-  const gates = pasos(cfg).find((s) => s.name === 'gates');
+  const gates = steps(cfg).find((s) => s.name === 'gates');
   assert.deepEqual(gates.command, ['npm test', 'npm run lint']);
   assert.equal(gates.on_fail, 'implement');
-  const ship = pasos(cfg).find((s) => s.name === 'ship');
+  const ship = steps(cfg).find((s) => s.name === 'ship');
   assert.equal(ship.pr, true);
   assert.equal(ship.agent, 'ship');
 
   assert.match(lee(sb, '.claude/agents/triage.md'), /name: triage/);
   assert.match(lee(sb, '.claude/agents/review.md'), /tools: Read, Glob, Grep/);
 
-  const plantilla = lee(sb, '.factory/pr-template.md');
-  assert.match(plantilla, /Closes #<N>/);
+  const template = lee(sb, '.factory/pr-template.md');
+  assert.match(template, /Closes #<N>/);
 
   const gitignore = lee(sb, '.gitignore');
   assert.match(gitignore, /\.factory\/\*/);
@@ -65,7 +65,7 @@ test('factory init por banderas crea la configuración completa', (t) => {
   assert.ok(labels.includes('factory-failed'));
 });
 
-test('factory init interactivo lee respuestas del stdin', (t) => {
+test('factory init interactive reads answers from stdin', (t) => {
   const sb = sandbox(t, BASE);
   const input = 'claude\nacme/widgets\nnpm ci\nnpm test, npm run lint\n';
   const r = sb.run(['init'], { input });
@@ -76,7 +76,7 @@ test('factory init interactivo lee respuestas del stdin', (t) => {
   assert.deepEqual(cfg.pipeline.setup, ['npm ci']);
 });
 
-test('factory init --agents rechaza una carpeta distinta de la del harness', (t) => {
+test('factory init --agents rejects a folder other than the harness folder', (t) => {
   const sb = sandbox(t, BASE);
   const r = sb.run([
     'init',
@@ -89,14 +89,14 @@ test('factory init --agents rechaza una carpeta distinta de la del harness', (t)
     '--gates',
     'npm test',
     '--agents',
-    'agentes/mi-factory',
+    'agents/my-factory',
   ]);
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /--agents solo admite \.claude\/agents/);
+  assert.match(r.stderr, /--agents only accepts \.claude\/agents/);
   assert.equal(existsSync(join(sb.repo, 'factory.yaml')), false);
 });
 
-test('sin setup ni gates el factory.yaml generado es válido para factory', (t) => {
+test('without setup or gates the generated factory.yaml is valid for factory', (t) => {
   const sb = sandbox(t, BASE);
   const r = sb.run([
     'init',
@@ -116,45 +116,45 @@ test('sin setup ni gates el factory.yaml generado es válido para factory', (t) 
   assert.equal(sb.run(['labels', '--dry-run']).code, 0);
 });
 
-test('en un repo configurado, init sin --force crea solo lo que falta', (t) => {
-  const yaml = 'repo: acme/widgets\n# mi configuración\n';
+test('in a configured repo, init without --force creates only what is missing', (t) => {
+  const yaml = 'repo: acme/widgets\n# my configuration\n';
   const sb = sandbox(t, {
     config: yaml,
     issues: {},
-    files: { '.claude/agents/triage.md': plantillaAgente('triage') },
+    files: { '.claude/agents/triage.md': agentTemplate('triage') },
   });
   const r = sb.run(['init']);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(lee(sb, 'factory.yaml'), yaml);
-  assert.equal(lee(sb, '.claude/agents/triage.md'), plantillaAgente('triage'));
-  assert.equal(lee(sb, '.claude/agents/research.md'), plantillaAgente('research'));
+  assert.equal(lee(sb, '.claude/agents/triage.md'), agentTemplate('triage'));
+  assert.equal(lee(sb, '.claude/agents/research.md'), agentTemplate('research'));
   assert.equal(lee(sb, '.gitattributes'), '* text=auto eol=lf\n');
-  const commitear = r.stdout.split('Luego')[0];
+  const commitear = r.stdout.split('Then')[0];
   assert.match(commitear, /- \.claude\/agents\/research\.md/);
   assert.match(commitear, /- \.gitattributes/);
   assert.doesNotMatch(commitear, /factory\.yaml|triage\.md/);
-  assert.doesNotMatch(r.stdout, /Difieren/);
+  assert.doesNotMatch(r.stdout, /differ from the template/);
   assert.ok(sb.ghState().labels.some((l) => l.name === 'factory-ready'));
 });
 
-test('en un repo configurado, un agente modificado no se toca y se lista como distinto', (t) => {
+test('in a configured repo, a modified agent is not touched and is listed as different', (t) => {
   const sb = sandbox(t, {
     config: { repo: 'acme/widgets' },
     issues: {},
-    files: { '.claude/agents/triage.md': 'MIO\n', '.gitattributes': '*.png binary\n' },
+    files: { '.claude/agents/triage.md': 'MINE\n', '.gitattributes': '*.png binary\n' },
   });
   const r = sb.run(['init']);
   assert.equal(r.code, 0, r.stderr);
-  assert.equal(lee(sb, '.claude/agents/triage.md'), 'MIO\n');
+  assert.equal(lee(sb, '.claude/agents/triage.md'), 'MINE\n');
   assert.equal(lee(sb, '.gitattributes'), '*.png binary\n');
-  const difieren = r.stdout.match(/^Difieren de la plantilla.*$/m)?.[0] ?? '';
-  assert.match(difieren, /--force/);
-  assert.match(difieren, /\.claude\/agents\/triage\.md/);
-  assert.match(difieren, /\.gitattributes/);
-  assert.doesNotMatch(difieren, /research\.md|settings\.json|pr-template/);
+  const differing = r.stdout.match(/^They differ from the template.*$/m)?.[0] ?? '';
+  assert.match(differing, /--force/);
+  assert.match(differing, /\.claude\/agents\/triage\.md/);
+  assert.match(differing, /\.gitattributes/);
+  assert.doesNotMatch(differing, /research\.md|settings\.json|pr-template/);
 });
 
-test('en un repo configurado, settings.json se compara con los gates de factory.yaml', (t) => {
+test('in a configured repo, settings.json is compared with the gates in factory.yaml', (t) => {
   const sb = sandbox(t, {
     config: {
       repo: 'acme/widgets',
@@ -172,22 +172,22 @@ test('en un repo configurado, settings.json se compara con los gates de factory.
   assert.ok(permissions.allow.includes('Bash(npm test:*)'));
   const r = sb.run(['init']);
   assert.equal(r.code, 0, r.stderr);
-  assert.doesNotMatch(r.stdout, /Difieren/);
+  assert.doesNotMatch(r.stdout, /differ from the template/);
 });
 
-test('en un repo configurado, init sin --force rechaza las banderas de configuración', (t) => {
+test('in a configured repo, init without --force rejects the configuration flags', (t) => {
   const sb = sandbox(t, { config: { repo: 'acme/widgets' }, issues: {} });
   const r = sb.run(['init', '--repo', 'otro/repo']);
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /Ya existe factory\.yaml.*--force/);
+  assert.match(r.stderr, /factory\.yaml already exists.*--force/);
   assert.deepEqual(sb.ghWrites(), []);
 });
 
-test('factory init --force sobrescribe configuración existente', (t) => {
+test('factory init --force overwrites the existing configuration', (t) => {
   const sb = sandbox(t, {
-    config: { repo: 'viejo/repo' },
+    config: { repo: 'old/repo' },
     issues: {},
-    files: { '.claude/agents/triage.md': 'MIO\n' },
+    files: { '.claude/agents/triage.md': 'MINE\n' },
   });
   const r = sb.run([
     'init',
@@ -204,17 +204,17 @@ test('factory init --force sobrescribe configuración existente', (t) => {
   assert.equal(r.code, 0, r.stderr);
   const cfg = parse(lee(sb, 'factory.yaml'));
   assert.equal(cfg.repo, 'acme/widgets');
-  assert.equal(lee(sb, '.claude/agents/triage.md'), plantillaAgente('triage'));
+  assert.equal(lee(sb, '.claude/agents/triage.md'), agentTemplate('triage'));
 });
 
-test('factory init rechaza repo inválido', (t) => {
+test('factory init rejects an invalid repo', (t) => {
   const sb = sandbox(t, BASE);
   const r = sb.run(['init', '--harness', 'claude', '--repo', 'no-valido']);
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /Repo inválido/);
+  assert.match(r.stderr, /Invalid repo/);
 });
 
-test('settings.json permite los gates y deniega push, commit y gh', (t) => {
+test('settings.json allows the gates and denies push, commit and gh', (t) => {
   const sb = sandbox(t, BASE);
   const r = sb.run([
     'init',
@@ -230,20 +230,20 @@ test('settings.json permite los gates y deniega push, commit y gh', (t) => {
   assert.equal(r.code, 0, r.stderr);
   const { permissions } = JSON.parse(lee(sb, '.claude/settings.json'));
   assert.ok(permissions.allow.includes('Bash(npm test:*)'));
-  // Git de solo lectura para que review pueda comprobar el alcance del diff.
+  // Read-only git so that review can check the scope of the diff.
   for (const cmd of ['git diff', 'git status', 'git log', 'git show']) {
-    assert.ok(permissions.allow.includes(`Bash(${cmd}:*)`), `falta ${cmd} en allow`);
+    assert.ok(permissions.allow.includes(`Bash(${cmd}:*)`), `missing ${cmd} in allow`);
   }
-  // review solo puede usar git de lectura: nada de Bash sin restringir en su tools:.
+  // review may only use read-only git: no unrestricted Bash in its tools:.
   const reviewTools = lee(sb, '.claude/agents/review.md').match(/^tools: (.*)$/m)[1];
   assert.ok(reviewTools.includes('Bash(git diff:*)'));
-  assert.ok(!/(^|,\s*)Bash\s*(,|$)/.test(reviewTools), 'review no debe tener Bash sin restringir');
+  assert.ok(!/(^|,\s*)Bash\s*(,|$)/.test(reviewTools), 'review must not have unrestricted Bash');
   assert.ok(permissions.deny.includes('Bash(git commit:*)'));
   assert.ok(permissions.deny.includes('Bash(git push:*)'));
   assert.ok(permissions.deny.includes('Bash(gh:*)'));
 });
 
-test('factory init rechaza un harness desconocido', (t) => {
+test('factory init rejects an unknown harness', (t) => {
   const sb = sandbox(t, BASE);
   const r = sb.run([
     'init',
@@ -257,17 +257,17 @@ test('factory init rechaza un harness desconocido', (t) => {
     '',
   ]);
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /Harness desconocido: cursor/);
+  assert.match(r.stderr, /Unknown harness: cursor/);
   assert.equal(existsSync(join(sb.repo, 'factory.yaml')), false);
 });
 
-test('sin --force no sobrescribe agentes, plantilla ni settings ya existentes', (t) => {
+test('without --force it does not overwrite existing agents, template or settings', (t) => {
   const sb = sandbox(t, {
     config: null,
     issues: {},
     files: {
-      '.claude/agents/triage.md': 'MIO\n',
-      '.factory/pr-template.md': 'MI PLANTILLA\n',
+      '.claude/agents/triage.md': 'MINE\n',
+      '.factory/pr-template.md': 'MY TEMPLATE\n',
     },
   });
   const r = sb.run([
@@ -282,17 +282,17 @@ test('sin --force no sobrescribe agentes, plantilla ni settings ya existentes', 
     '',
   ]);
   assert.equal(r.code, 0, r.stderr);
-  assert.equal(lee(sb, '.claude/agents/triage.md'), 'MIO\n');
-  assert.equal(lee(sb, '.factory/pr-template.md'), 'MI PLANTILLA\n');
-  assert.match(r.stdout, /no se han tocado/);
+  assert.equal(lee(sb, '.claude/agents/triage.md'), 'MINE\n');
+  assert.equal(lee(sb, '.factory/pr-template.md'), 'MY TEMPLATE\n');
+  assert.match(r.stdout, /were not touched/);
   assert.match(r.stdout, /\.claude\/agents\/triage\.md/);
 });
 
-test('--skills DIR copia las skills a .claude/skills', (t) => {
+test('--skills DIR copies the skills to .claude/skills', (t) => {
   const sb = sandbox(t, {
     config: null,
     issues: {},
-    files: { 'mis-skills/demo/SKILL.md': 'skill demo\n' },
+    files: { 'my-skills/demo/SKILL.md': 'skill demo\n' },
   });
   const r = sb.run([
     'init',
@@ -305,13 +305,13 @@ test('--skills DIR copia las skills a .claude/skills', (t) => {
     '--gates',
     '',
     '--skills',
-    'mis-skills',
+    'my-skills',
   ]);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(lee(sb, '.claude/skills/demo/SKILL.md'), 'skill demo\n');
 });
 
-test('factory init copia por defecto las skills del paquete con su aviso de licencia', (t) => {
+test('factory init copies the package skills by default, with their license notice', (t) => {
   const sb = sandbox(t, BASE);
   const r = sb.run([
     'init',
@@ -332,7 +332,7 @@ test('factory init copia por defecto las skills del paquete con su aviso de lice
   assert.match(lee(sb, '.claude/skills/NOTICE.md'), /MIT License/);
 });
 
-test('el agente review pide la skill code-review y no lanza sub-agentes', (t) => {
+test('the review agent uses the code-review skill and does not launch sub-agents', (t) => {
   const sb = sandbox(t, BASE);
   const r = sb.run([
     'init',
@@ -347,8 +347,8 @@ test('el agente review pide la skill code-review y no lanza sub-agentes', (t) =>
   ]);
   assert.equal(r.code, 0, r.stderr);
   const review = lee(sb, '.claude/agents/review.md');
-  assert.match(review, /skill `code-review`/);
-  assert.match(review, /No tienes herramienta para lanzar agentes/);
+  assert.match(review, /the `code-review` skill/);
+  assert.match(review, /You have no tool for launching agents/);
   assert.match(review, /origin\/<base>/);
 });
 
@@ -364,7 +364,7 @@ const INIT_FLAGS = [
   '',
 ];
 
-test('factory init escribe .gitattributes con fin de línea LF y lo lista para commitear', (t) => {
+test('factory init writes .gitattributes with LF line endings and lists it for commit', (t) => {
   const sb = sandbox(t, BASE);
   const r = sb.run(INIT_FLAGS);
   assert.equal(r.code, 0, r.stderr);
@@ -372,16 +372,16 @@ test('factory init escribe .gitattributes con fin de línea LF y lo lista para c
   assert.match(r.stdout, /- \.gitattributes/);
 });
 
-test('sin --force no sobrescribe un .gitattributes distinto', (t) => {
+test('without --force it does not overwrite a different .gitattributes', (t) => {
   const sb = sandbox(t, { ...BASE, files: { '.gitattributes': '*.png binary\n' } });
   const r = sb.run(INIT_FLAGS);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(lee(sb, '.gitattributes'), '*.png binary\n');
-  assert.match(r.stdout, /no se han tocado.*\.gitattributes/);
+  assert.match(r.stdout, /were not touched.*\.gitattributes/);
 });
 
-test('con .gitattributes en la base, un clon con core.autocrlf=true deja los ficheros en LF', (t) => {
-  // Regresión de la PR #2 del repo de prueba: en Windows, core.autocrlf=true escribía CRLF en el worktree.
+test('with .gitattributes on the base, a clone with core.autocrlf=true keeps the files in LF', (t) => {
+  // Regression of PR #2 of the test repo: on Windows, core.autocrlf=true wrote CRLF into the worktree.
   const sb = sandbox(t, BASE);
   assert.equal(sb.run(INIT_FLAGS).code, 0);
   sb.git('add', '-A');

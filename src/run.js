@@ -1,10 +1,10 @@
-import { leerShip } from './artefactos.js';
+import { readShip } from './artifacts.js';
 import { removeWorktree } from './git.js';
 import { gh, ghJson, transicion } from './github.js';
 import { configuredLabels } from './labels.js';
 import { acquireLock, releaseLock } from './lock.js';
 import { processIssue } from './pipeline.js';
-import { openPr, prAbierta, resolveReviewers, validateShip } from './pr.js';
+import { openPr, prOpen, resolveReviewers, validateShip } from './pr.js';
 
 export function labelNames(config) {
   return configuredLabels(config);
@@ -14,37 +14,37 @@ function hasLabel(issue, name) {
   return (issue.labels || []).some((l) => l.name.toLowerCase() === name.toLowerCase());
 }
 
-// Claim: quita factory-ready y los resultados de ejecuciones anteriores, y añade factory-in-progress.
+// Claim: removes factory-ready and the results of earlier runs, and adds factory-in-progress.
 export function claimIssue(config, number) {
   const { ready, failed, needs_info, review, in_progress } = config.labels;
-  transicion(config, number, { quitar: [ready, failed, needs_info, review], poner: [in_progress] });
+  transicion(config, number, { remove: [ready, failed, needs_info, review], poner: [in_progress] });
 }
 
-// Añade un comentario al issue.
+// Adds a comment to the issue.
 export function commentIssue(config, number, body) {
   gh(['issue', 'comment', String(number), '--repo', config.repo, '--body', body]);
 }
 
-export function finalizar(config, number, result) {
+export function finish(config, number, result) {
   const { in_progress, review, failed, needs_info } = config.labels;
   const final = { review, failed, needs_info }[result.outcome];
-  transicion(config, number, { quitar: [in_progress], poner: final ? [final] : [] });
+  transicion(config, number, { remove: [in_progress], poner: final ? [final] : [] });
   if (result.outcome === 'failed') {
     commentIssue(
       config,
       number,
-      `Factory falló en el issue #${number}.\n\n\`\`\`\n${result.log}\n\`\`\``,
+      `Factory failed on issue #${number}.\n\n\`\`\`\n${result.log}\n\`\`\``,
     );
   } else if (result.outcome === 'needs_info') {
     commentIssue(
       config,
       number,
-      `Factory necesita más información en el issue #${number}.\n\n${result.log}`,
+      `Factory needs more information on issue #${number}.\n\n${result.log}`,
     );
   }
 }
 
-// Ejecuta el pipeline de un issue por número (modo manual).
+// Runs the pipeline of an issue by number (manual mode).
 export async function runManual(config, number, { force = false } = {}) {
   const issue = ghJson([
     'issue',
@@ -58,14 +58,14 @@ export async function runManual(config, number, { force = false } = {}) {
 
   if (hasLabel(issue, config.labels.in_progress) && !force) {
     throw new Error(
-      `el issue ${number} ya está en \`${config.labels.in_progress}\`. Usa \`--force\` para reiniciar.`,
+      `issue ${number} is already in \`${config.labels.in_progress}\`. Use \`--force\` to restart it.`,
     );
   }
 
   return executeIssue(config, issue, { force });
 }
 
-// Ciclo de un issue: lock, claim, rechazo si hay PR abierta sin force, pipeline y publicación o finalización.
+// Cycle of an issue: lock, claim, rejection if there is an open PR without force, pipeline and publication or finalization.
 export async function executeIssue(config, issue, { force = false } = {}) {
   const number = issue.number;
   acquireLock(config.workdir, number);
@@ -73,10 +73,10 @@ export async function executeIssue(config, issue, { force = false } = {}) {
   try {
     claimIssue(config, number);
 
-    const abierta = prAbierta(config, number);
-    if (abierta && !force) {
-      finalizar(config, number, { outcome: 'failed', log: `PR ya abierta: ${abierta.url}` });
-      const body = `El issue #${number} ya tiene una PR abierta: ${abierta.url}\n\nUsa \`factory ${number} --force\` para actualizarla.`;
+    const open = prOpen(config, number);
+    if (open && !force) {
+      finish(config, number, { outcome: 'failed', log: `PR already open: ${open.url}` });
+      const body = `Issue #${number} already has an open PR: ${open.url}\n\nUse \`factory ${number} --force\` to update it.`;
       commentIssue(config, number, body);
       return { result: { outcome: 'failed' }, issue };
     }
@@ -87,44 +87,44 @@ export async function executeIssue(config, issue, { force = false } = {}) {
       return publicarPR(config, issue, result, { force });
     }
 
-    finalizar(config, number, result);
+    finish(config, number, result);
     return { result, issue };
   } finally {
     releaseLock(config.workdir, number);
   }
 }
 
-// Valida ship.json y publica la PR (commit, push, gh pr create).
+// Validates ship.json and publishes the PR (commit, push, gh pr create).
 function publicarPR(config, issue, result, { force }) {
   const number = issue.number;
-  const leido = leerShip(result.execDir);
-  if (leido.ausente) {
-    finalizar(config, number, {
+  const read = readShip(result.execDir);
+  if (read.ausente) {
+    finish(config, number, {
       outcome: 'failed',
-      log: `el paso ship no escribió ${leido.ausente}`,
+      log: `the ship step did not write ${read.ausente}`,
     });
     commentIssue(
       config,
       number,
-      `El paso ship no escribió ship.json en el directorio de ejecución.`,
+      `The ship step did not write ship.json in the execution directory.`,
     );
     return { result: { outcome: 'failed' }, issue };
   }
-  if (leido.invalido) {
-    finalizar(config, number, {
+  if (read.invalid) {
+    finish(config, number, {
       outcome: 'failed',
-      log: `ship.json no es JSON válido: ${leido.invalido}`,
+      log: `ship.json is not valid JSON: ${read.invalid}`,
     });
-    commentIssue(config, number, `ship.json no es JSON válido: ${leido.invalido}`);
+    commentIssue(config, number, `ship.json is not valid JSON: ${read.invalid}`);
     return { result: { outcome: 'failed' }, issue };
   }
-  const { ship } = leido;
+  const { ship } = read;
 
   const reviewers = resolveReviewers(config, { base: config.base }).map((r) => r.mention);
-  const problemas = validateShip(ship, { number, reviewers });
-  if (problemas.length) {
-    finalizar(config, number, { outcome: 'failed', log: problemas.join('\n') });
-    commentIssue(config, number, `ship.json no es válido:\n- ${problemas.join('\n- ')}`);
+  const problems = validateShip(ship, { number, reviewers });
+  if (problems.length) {
+    finish(config, number, { outcome: 'failed', log: problems.join('\n') });
+    commentIssue(config, number, `ship.json is not valid:\n- ${problems.join('\n- ')}`);
     return { result: { outcome: 'failed' }, issue };
   }
 
@@ -132,16 +132,16 @@ function publicarPR(config, issue, result, { force }) {
   try {
     pr = openPr(config, issue, ship, { worktreeDir: result.worktreeDir, force });
   } catch (err) {
-    finalizar(config, number, { outcome: 'failed', log: err.message });
-    commentIssue(config, number, `No se pudo publicar la PR: ${err.message}`);
+    finish(config, number, { outcome: 'failed', log: err.message });
+    commentIssue(config, number, `Could not publish the PR: ${err.message}`);
     return { result: { outcome: 'failed' }, issue };
   }
 
-  // Éxito: borra el worktree local, conserva el directorio de ejecución.
+  // Success: deletes the local worktree, keeps the execution directory.
   removeWorktree(result.worktreeDir);
 
-  finalizar(config, number, { outcome: 'review' });
-  const body = `PR publicada: ${pr.url}`;
+  finish(config, number, { outcome: 'review' });
+  const body = `PR published: ${pr.url}`;
   commentIssue(config, number, body);
   return { result: { outcome: 'review', pr }, issue };
 }

@@ -1,0 +1,129 @@
+// Pipeline artifact contract (handoff §5): context.md, <step>.json and ship.json.
+
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { git, snapshotTree } from './git.js';
+
+// Directories (stream/ with the raw dump) are not artifacts and are not part of the context.
+function previousArtifacts(execDir) {
+  return readdirSync(execDir)
+    .filter((name) => name !== 'context.md' && statSync(join(execDir, name)).isFile())
+    .map((name) => ({ name, content: readFileSync(join(execDir, name), 'utf8') }));
+}
+
+export function writeContext(execDir, issue, step, base, prBlock) {
+  const lines = [
+    `# Context of step \`${step.name}\``,
+    '',
+    `Artifacts directory: ${execDir}`,
+    '',
+    '## Repository',
+    `- base: ${base}`,
+    `- reference point for the diff: origin/${base}`,
+    '',
+    `## Issue #${issue.number}`,
+    issue.title || '',
+    '',
+    issue.body || '',
+  ];
+  if (issue.comments?.length) {
+    lines.push('', '## Comments');
+    for (const c of issue.comments) lines.push(`- ${c.body ?? ''}`);
+  }
+  const previous = previousArtifacts(execDir);
+  if (previous.length) {
+    lines.push('', '## Previous artifacts');
+    for (const a of previous) lines.push(`### ${a.name}`, a.content);
+  }
+  if (prBlock) {
+    lines.push(
+      '',
+      '## PR delivery',
+      `- issue: #${prBlock.issue}`,
+      `- branch: ${prBlock.branch}`,
+      `- base: ${prBlock.base}`,
+      `- template: ${prBlock.template}`,
+      `- draft: ${prBlock.draft}`,
+      `- mentions: ${prBlock.reviewers.join(', ') || '(none)'}`,
+    );
+  }
+  writeFileSync(join(execDir, 'context.md'), `${lines.join('\n')}\n`);
+}
+
+// Returns { verdict, reason? } or null if <step>.json is missing or does not carry a valid verdict.
+export function readVerdict(execDir, step) {
+  const file = join(execDir, `${step}.json`);
+  if (!existsSync(file)) return null;
+  try {
+    const data = JSON.parse(readFileSync(file, 'utf8'));
+    if (data && typeof data.verdict === 'string') {
+      return typeof data.reason === 'string'
+        ? { verdict: data.verdict, reason: data.reason }
+        : { verdict: data.verdict };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+// Last artifact (<step>.json) or, if it does not exist, its error log (<step>.log); null if there is neither.
+export function readArtifactOrLog(execDir, step) {
+  for (const ext of ['json', 'log']) {
+    const file = join(execDir, `${step}.${ext}`);
+    if (existsSync(file)) return readFileSync(file, 'utf8');
+  }
+  return null;
+}
+
+// Returns { ship }, { ausente: path } or { invalid: message }.
+export function readShip(execDir) {
+  const file = join(execDir, 'ship.json');
+  if (!existsSync(file)) return { ausente: file };
+  try {
+    return { ship: JSON.parse(readFileSync(file, 'utf8')) };
+  } catch (err) {
+    return { invalid: err.message };
+  }
+}
+
+function readScope(execDir, from) {
+  try {
+    const { files } = JSON.parse(readFileSync(join(execDir, `${from}.json`), 'utf8'));
+    return Array.isArray(files) && files.length ? files : null;
+  } catch {
+    return null;
+  }
+}
+
+function normalizePath(p) {
+  return String(p).replace(/\\/g, '/').replace(/^\.\//, '');
+}
+
+function outsideScope(dir, baselineTree, files) {
+  const allowed = new Set(files.map(normalizePath));
+  const changed = git(
+    ['diff', '--name-only', '--ignore-cr-at-eol', baselineTree, snapshotTree(dir)],
+    { cwd: dir },
+  ).stdout;
+  return changed.split('\n').filter((f) => f && !allowed.has(f));
+}
+
+// Checks that the worktree diff only touches the `files` listed in <from>.json. If not, rewrites
+// <step>.json with verdict fail and returns that verdict; null if everything is in scope (or there is no list).
+export function applyScope(execDir, { step, from, dir, baselineTree, prefix }) {
+  const files = readScope(execDir, from);
+  if (!files) {
+    process.stdout.write(
+      `${prefix} warning: ${from}.json has no "files"; the diff scope is not checked\n`,
+    );
+    return null;
+  }
+  const extra = outsideScope(dir, baselineTree, files);
+  if (!extra.length) return null;
+  const reason = `files out of scope: ${extra.join(', ')}`;
+  const file = join(execDir, `${step}.json`);
+  const data = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify({ ...data, verdict: 'fail', reason }));
+  return { verdict: 'fail', reason };
+}

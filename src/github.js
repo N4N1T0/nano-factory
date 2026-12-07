@@ -1,11 +1,11 @@
-// Acceso a GitHub, siempre a través del CLI `gh`.
+// GitHub access, always through the `gh` CLI.
 
 import { spawnSync } from 'node:child_process';
 import { binCommand } from './bin.js';
 
 export class GhError extends Error {
   constructor(args, stderr, status) {
-    super(`gh ${args.join(' ')} falló (código ${status}): ${stderr || 'sin salida de error'}`);
+    super(`gh ${args.join(' ')} failed (code ${status}): ${stderr || 'no error output'}`);
     this.name = 'GhError';
     this.args = args;
     this.stderr = stderr;
@@ -19,7 +19,7 @@ export function gh(args, { input } = {}) {
   if (r.error) {
     if (r.error.code === 'ENOENT') {
       throw new Error(
-        'No se encuentra `gh`. Instálalo desde https://cli.github.com/ y ejecuta `gh auth login`.',
+        'Cannot find `gh`. Install it from https://cli.github.com/ and run `gh auth login`.',
       );
     }
     throw r.error;
@@ -32,7 +32,7 @@ export function ghJson(args, opts) {
   return JSON.parse(gh(args, opts));
 }
 
-// Igual que ghJson, pero un 404 devuelve { ok: false, notFound: true } en vez de lanzar.
+// Same as ghJson, but a 404 returns { ok: false, notFound: true } instead of throwing.
 export function ghTry(args, opts) {
   try {
     return { ok: true, data: ghJson(args, opts) };
@@ -68,7 +68,7 @@ export function createLabel(repo, name, color, description) {
   gh(['label', 'create', name, '--repo', repo, '--color', color, '--description', description]);
 }
 
-// Contenido de un archivo en una rama (base64 decodificado), o null si no existe.
+// Content of a file on a branch (base64 decoded), or null if it does not exist.
 export function readBaseFile(repo, path, ref) {
   const r = ghTry(['api', `repos/${repo}/contents/${path}?ref=${ref}`]);
   if (!r.ok || Array.isArray(r.data)) return null;
@@ -76,7 +76,7 @@ export function readBaseFile(repo, path, ref) {
   return typeof r.data.content === 'string' ? r.data.content : null;
 }
 
-// Lista de entradas de un directorio en una rama, o [] si no existe.
+// List of entries in a directory on a branch, or [] if it does not exist.
 export function listDir(repo, dir, ref) {
   const r = ghTry(['api', `repos/${repo}/contents/${dir}?ref=${ref}`]);
   return r.ok && Array.isArray(r.data) ? r.data : [];
@@ -96,7 +96,7 @@ export function isCollaborator(repo, login) {
   }
 }
 
-// Lista los issues abiertos con un label dado.
+// Lists the open issues with a given label.
 export function listByLabel(config, labelName) {
   const out = gh([
     'issue',
@@ -116,14 +116,14 @@ export function listByLabel(config, labelName) {
   }
 }
 
-// Lista los issues abiertos con el label `factory-ready` (o el label configurado).
+// Lists the open issues with the `factory-ready` label (or the configured label).
 export function listReady(config) {
   return listByLabel(config, config.labels.ready);
 }
 
-// ¿Tiene permiso de escritura quien puso el label `labelName` en el issue?
-// Busca el último evento `labeled` con ese label y comprueba si el actor
-// es colaborador del repo (implica al menos lectura; se acepta como "puede marcar ready").
+// Does whoever added the label `labelName` to the issue have write permission?
+// Looks for the last `labeled` event with that label and checks whether the actor
+// is a collaborator of the repo (implies at least read; accepted as "can mark ready").
 export function labelActorCanWrite(repo, number, labelName) {
   const events = ghJson(['api', `repos/${repo}/issues/${number}/events`]);
   if (!Array.isArray(events)) return false;
@@ -145,10 +145,10 @@ export function labelActorCanWrite(repo, number, labelName) {
   }
 }
 
-// Quita y pone labels de un issue en una sola llamada. gh tolera quitar labels que el issue no tiene.
-export function transicion(config, number, { quitar = [], poner = [] }) {
+// Removes and adds labels on an issue in a single call. gh tolerates removing labels the issue does not have.
+export function transicion(config, number, { remove = [], poner = [] }) {
   const args = ['issue', 'edit', String(number), '--repo', config.repo];
-  for (const l of quitar) args.push('--remove-label', l);
+  for (const l of remove) args.push('--remove-label', l);
   for (const l of poner) args.push('--add-label', l);
   gh(args);
 }

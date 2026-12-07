@@ -1,4 +1,4 @@
-// PR: resolución de menciones, bloque de contexto de entrega y apertura de la PR.
+// PR: mention resolution, delivery context block and PR opening.
 
 import { commitAll, git } from './git.js';
 import { gh, ghJson, ghTry, listDir, readBaseFile } from './github.js';
@@ -9,8 +9,8 @@ export function branchFor(number) {
   return `factory/issue-${number}`;
 }
 
-// Menciones de `pr.reviewers` con su origen: lista explícita, bots de los
-// workflows (`auto`) o ninguna. Devuelve [{ mention, source }].
+// Mentions from `pr.reviewers` with their source: explicit list, bots from the
+// workflows (`auto`) or none. Returns [{ mention, source }].
 export function resolveReviewers(config, { base } = {}) {
   const r = config.pr.reviewers;
   if (r === 'none') return [];
@@ -32,7 +32,7 @@ export function resolveReviewers(config, { base } = {}) {
   return found;
 }
 
-// Bloque "Entrega de la PR" que recibe el agente ship.
+// "PR delivery" block that the ship agent receives.
 export function prContext(config, issue, reviewers) {
   return {
     issue: issue.number,
@@ -44,8 +44,8 @@ export function prContext(config, issue, reviewers) {
   };
 }
 
-// Comprueba si ya hay una PR abierta cuya rama head es factory/issue-N.
-export function prAbierta(config, number) {
+// Checks whether there is already an open PR whose head branch is factory/issue-N.
+export function prOpen(config, number) {
   const [owner] = config.repo.split('/');
   const head = `${owner}:${branchFor(number)}`;
   const r = ghTry([
@@ -57,35 +57,35 @@ export function prAbierta(config, number) {
   return pulls.find((p) => (p.head && p.head.ref === branchFor(number)) || p.head === head) ?? null;
 }
 
-// Valida el artefacto ship.json: title, body con `Closes #N` y las menciones
-// configuradas en pr.reviewers. Devuelve una lista de problemas (vacía = válido).
+// Validates the ship.json artifact: title, body with `Closes #N` and the mentions
+// configured in pr.reviewers. Returns a list of problems (empty = valid).
 export function validateShip(ship, { number, reviewers }) {
-  const problemas = [];
+  const problems = [];
   if (!ship || typeof ship !== 'object' || Array.isArray(ship)) {
-    problemas.push('ship.json no es un objeto');
-    return problemas;
+    problems.push('ship.json is not an object');
+    return problems;
   }
   if (!ship.title || !String(ship.title).trim()) {
-    problemas.push('ship.json no tiene `title`');
+    problems.push('ship.json has no `title`');
   }
   if (!ship.body || !String(ship.body).trim()) {
-    problemas.push('ship.json no tiene `body`');
+    problems.push('ship.json has no `body`');
   } else {
-    const cuerpo = String(ship.body);
-    if (!cuerpo.includes(`Closes #${number}`)) {
-      problemas.push(`el cuerpo de la PR no incluye \`Closes #${number}\``);
+    const body = String(ship.body);
+    if (!body.includes(`Closes #${number}`)) {
+      problems.push(`the PR body does not include \`Closes #${number}\``);
     }
     for (const r of reviewers) {
-      if (!cuerpo.includes(r)) {
-        problemas.push(`el cuerpo de la PR no incluye la mención \`${r}\``);
+      if (!body.includes(r)) {
+        problems.push(`the PR body does not include the mention \`${r}\``);
       }
     }
   }
-  return problemas;
+  return problems;
 }
 
-// Commit, push y crea (o actualiza) la PR. Respeta pr.draft.
-// Devuelve { number, url }.
+// Commits, pushes and creates (or updates) the PR. Respects pr.draft.
+// Returns { number, url }.
 export function openPr(config, issue, ship, { worktreeDir, force = false } = {}) {
   const number = issue.number;
   const branch = branchFor(number);
@@ -98,13 +98,13 @@ export function openPr(config, issue, ship, { worktreeDir, force = false } = {})
     ? ['push', '--force-with-lease', 'origin', branch]
     : ['push', 'origin', branch];
   const push = git(pushArgs, { cwd: worktreeDir });
-  if (push.code !== 0) throw new Error(`no se pudo hacer push: ${push.stderr}`);
+  if (push.code !== 0) throw new Error(`could not push: ${push.stderr}`);
 
   const reviewers = resolveReviewers(config, { base: config.base });
-  const existente = prAbierta(config, number);
+  const existente = prOpen(config, number);
 
   if (existente) {
-    // `gh pr edit` no admite --reviewer: usa --add-reviewer (solo añade).
+    // `gh pr edit` does not accept --reviewer: use --add-reviewer (it only adds).
     const addReviewerArgs = reviewers.flatMap((r) => ['--add-reviewer', r.mention]);
     gh([
       'pr',
@@ -135,9 +135,9 @@ export function openPr(config, issue, ship, { worktreeDir, force = false } = {})
     ...reviewers.flatMap((r) => ['--reviewer', r.mention]),
   ];
   if (config.pr.draft) createArgs.push('--draft');
-  // `gh pr create` no admite --json: imprime la URL de la PR en stdout.
+  // `gh pr create` does not accept --json: it prints the PR URL to stdout.
   createArgs.push('-R', config.repo);
   const url = gh(createArgs).trim();
-  const creado = ghJson(['pr', 'view', url, '-R', config.repo, '--json', 'number,url']);
-  return { number: creado.number, url: creado.url };
+  const created = ghJson(['pr', 'view', url, '-R', config.repo, '--json', 'number,url']);
+  return { number: created.number, url: created.url };
 }

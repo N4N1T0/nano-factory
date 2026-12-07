@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Guard de prepublishOnly: rechaza publicar una versión que ya existe en el registro
-// antes de que npm pida el OTP. Criterio: `npm view <nombre>@<versión> version`.
-//   - Éxito → versión ya publicada → bloquea (exit 1).
-//   - E404 → versión no publicada (o paquete nuevo) → pasa (exit 0).
-//   - Otro error (red, registro caído, auth) → no decidible → bloquea (exit 1), fallar cerrado.
-// Uso: node scripts/prepublish-guard.mjs   (lo ejecuta npm en `npm publish`)
+// prepublishOnly guard: rejects publishing a version that already exists in the registry
+// before npm asks for the OTP. Criterion: `npm view <name>@<version> version`.
+//   - Success → version already published → blocks (exit 1).
+//   - E404 → version not published (or new package) → passes (exit 0).
+//   - Other error (network, registry down, auth) → undecidable → blocks (exit 1), fails closed.
+// Usage: node scripts/prepublish-guard.mjs   (npm runs it on `npm publish`)
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -14,26 +14,26 @@ const raiz = join(dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(readFileSync(join(raiz, 'package.json'), 'utf8'));
 const especificacion = `${pkg.name}@${pkg.version}`;
 
-// npm define npm_execpath al ejecutar scripts. En Windows `npm` es npm.cmd, que
-// spawn sin shell no ejecuta: se llama al CLI de npm con process.execPath.
-// Sin npm_execpath (ejecución manual), se usa `npm` con shell.
+// npm sets npm_execpath when running scripts. On Windows `npm` is npm.cmd, which
+// spawn without a shell does not run: the npm CLI is called with process.execPath.
+// Without npm_execpath (manual run), `npm` is used with a shell.
 function consultarRegistro() {
   const args = ['view', especificacion, 'version'];
   const cliNpm = process.env.npm_execpath;
-  const resultado = cliNpm
+  const result = cliNpm
     ? spawnSync(process.execPath, [cliNpm, ...args], { encoding: 'utf8' })
     : spawnSync('npm', args, { encoding: 'utf8', shell: true });
-  // Los avisos de npm (`npm warn ...`) no cambian el resultado: se quitan del stderr.
-  const stderr = (resultado.stderr ?? '')
+  // npm warnings (`npm warn ...`) do not change the result: they are stripped from stderr.
+  const stderr = (result.stderr ?? '')
     .split(/\r?\n/)
-    .map((linea) => linea.trim())
-    .filter((linea) => linea && !/^npm warn/i.test(linea))
+    .map((line) => line.trim())
+    .filter((line) => line && !/^npm warn/i.test(line))
     .join('\n');
-  return { ...resultado, stderr, stdout: (resultado.stdout ?? '').trim() };
+  return { ...result, stderr, stdout: (result.stdout ?? '').trim() };
 }
 
-function bloquear(mensaje) {
-  process.stderr.write(`prepublish-guard: ${mensaje}\n`);
+function bloquear(message) {
+  process.stderr.write(`prepublish-guard: ${message}\n`);
   process.exit(1);
 }
 
@@ -41,31 +41,31 @@ const r = consultarRegistro();
 
 if (r.error) {
   bloquear(
-    `no se pudo ejecutar npm para comprobar ${especificacion}: ${r.error.message}. ` +
-      'Reintenta. Si no hay red, `npm publish --ignore-scripts` salta este guard bajo tu responsabilidad.',
+    `could not run npm to check ${especificacion}: ${r.error.message}. ` +
+      'Retry. If there is no network, `npm publish --ignore-scripts` skips this guard at your own risk.',
   );
 }
 
 if (r.status === 0) {
-  const versiones = r.stdout.split(/\r?\n/).map((linea) => linea.trim());
-  if (versiones.includes(pkg.version)) {
+  const versions = r.stdout.split(/\r?\n/).map((line) => line.trim());
+  if (versions.includes(pkg.version)) {
     bloquear(
-      `la versión ${pkg.version} de ${pkg.name} ya está publicada en el registro. ` +
-        'Sube la versión en package.json antes de publicar.',
+      `version ${pkg.version} of ${pkg.name} is already published in the registry. ` +
+        'Bump the version in package.json before publishing.',
     );
   }
   bloquear(
-    `respuesta inesperada del registro para ${especificacion}: "${r.stdout}". ` +
-      'No se puede confirmar que la versión no exista.',
+    `unexpected registry response for ${especificacion}: "${r.stdout}". ` +
+      'Cannot confirm that the version does not exist.',
   );
 }
 
 if (/E404|404 Not Found/.test(r.stderr)) {
-  process.stdout.write(`prepublish-guard: ${especificacion} no está publicada; se continúa.\n`);
+  process.stdout.write(`prepublish-guard: ${especificacion} is not published; continuing.\n`);
   process.exit(0);
 }
 
 bloquear(
-  `no se pudo comprobar ${especificacion} en el registro:\n${r.stderr || `(código de salida ${r.status})`}\n` +
-    'Reintenta. Si no hay red, `npm publish --ignore-scripts` salta este guard bajo tu responsabilidad.',
+  `could not check ${especificacion} in the registry:\n${r.stderr || `(exit code ${r.status})`}\n` +
+    'Retry. If there is no network, `npm publish --ignore-scripts` skips this guard at your own risk.',
 );

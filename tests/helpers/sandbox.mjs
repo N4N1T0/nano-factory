@@ -1,6 +1,6 @@
-// Arnés de test: un repo de trabajo con `origin` bare local, `gh` y `claude`
-// falsos y una forma de lanzar el binario `factory` como subproceso.
-// Ver tests/README.md.
+// Test harness: a working repo with a local bare `origin`, fake `gh` and `claude`,
+// and a way to launch the `factory` binary as a subprocess.
+// See tests/README.md.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -23,16 +23,16 @@ const GIT_ENV = {
 
 export const BASE_CONFIG = { repo: 'acme/widgets' };
 
-// Archivos de los agentes por defecto (harness claude) y la plantilla de PR,
-// para montar un repo donde el preflight pasa sin avisos.
+// Default agent files (claude harness) and the PR template, so that a repo
+// is set up in which preflight passes without warnings.
 export const AGENT_FILES = {
-  '.claude/agents/triage.md': 'agente triage\n',
-  '.claude/agents/research.md': 'agente research\n',
-  '.claude/agents/implement.md': 'agente implement\n',
-  '.claude/agents/review.md': 'agente review\n',
-  '.claude/agents/ship.md': 'agente ship\n',
+  '.claude/agents/triage.md': 'triage agent\n',
+  '.claude/agents/research.md': 'research agent\n',
+  '.claude/agents/implement.md': 'implement agent\n',
+  '.claude/agents/review.md': 'review agent\n',
+  '.claude/agents/ship.md': 'ship agent\n',
 };
-export const TEMPLATE = '## Qué cambia\n\n<resumen>\n\n## Por qué\n\nCloses #<N>\n';
+export const TEMPLATE = '## What changes\n\n<summary>\n\n## Why\n\nCloses #<N>\n';
 export const GITATTRIBUTES = '* text=auto eol=lf\n';
 export const CLEAN_FILES = {
   ...AGENT_FILES,
@@ -41,19 +41,19 @@ export const CLEAN_FILES = {
 };
 
 /**
- * Crea un sandbox.
+ * Creates a sandbox.
  * @param {object} opts
- * @param {object|string|null} opts.config  factory.yaml (objeto → YAML, texto tal cual, null → no se escribe)
- * @param {Record<string,string>} opts.files archivos extra en el commit inicial de la rama base
- * @param {Record<string,object>} opts.issues issues del `gh` falso, por número
- * @param {object} opts.claude guion del `claude` falso (ver tests/fakes/claude.mjs)
- * @param {object} opts.user login del `gh` falso ({ login })
- * @param {object} opts.repo respuesta de `gh api repos/{repo}` (permisos)
- * @param {string[]} opts.branches ramas del remoto
- * @param {object[]} opts.labels labels existentes ({ name, color, description })
- * @param {string[]} opts.collaborators logins colaboradores del repo
- * @param {string[]} opts.users logins que existen como usuario en GitHub
- * @param {object} t contexto de node:test, para limpiar al terminar
+ * @param {object|string|null} opts.config  factory.yaml (object → YAML, text as is, null → not written)
+ * @param {Record<string,string>} opts.files extra files in the initial commit of the base branch
+ * @param {Record<string,object>} opts.issues issues served by the fake `gh`, by number
+ * @param {object} opts.claude script for the fake `claude` (see tests/fakes/claude.mjs)
+ * @param {object} opts.user login of the fake `gh` ({ login })
+ * @param {object} opts.repo response of `gh api repos/{repo}` (permissions)
+ * @param {string[]} opts.branches branches on the remote
+ * @param {object[]} opts.labels existing labels ({ name, color, description })
+ * @param {string[]} opts.collaborators repo collaborator logins
+ * @param {string[]} opts.users logins that exist as users on GitHub
+ * @param {object} t node:test context, used to clean up when the test ends
  */
 export function sandbox(
   t,
@@ -72,13 +72,13 @@ export function sandbox(
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-test-'));
-  // Un daemon vivo puede escribir en el directorio mientras se borra (ENOTEMPTY): primero se
-  // para y se espera a que muera. rmSync reintenta por si Windows tarda en soltar un fichero.
+  // A live daemon may write to the directory while it is being deleted (ENOTEMPTY): first it
+  // is stopped and we wait for it to die. rmSync retries in case Windows is slow to release a file.
   t?.after(async () => {
     const pid = pidDelDaemon(repoDir);
     if (pid) {
-      // Solo si quedó un daemon sin parar (fallo antes del `stop` del test). Se para con la
-      // factory, no con señales propias, y se espera a que muera.
+      // Only if a daemon was left running (a failure before the test's `stop`). It is stopped
+      // by the factory, not with our own signals, and we wait for it to die.
       spawnSync(process.execPath, [BIN, 'stop'], { cwd: repoDir, env, encoding: 'utf8' });
       await esperarFin(pid);
     }
@@ -101,14 +101,14 @@ export function sandbox(
   const all = { ...files };
   if (config !== null)
     all['factory.yaml'] = typeof config === 'string' ? config : stringify(config);
-  if (!Object.keys(all).length) all['README.md'] = '# repo de prueba\n';
+  if (!Object.keys(all).length) all['README.md'] = '# test repo\n';
   for (const [path, content] of Object.entries(all)) {
     const target = join(repoDir, path);
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, content);
   }
   git(repoDir, 'add', '-A');
-  git(repoDir, 'commit', '-q', '-m', 'inicial');
+  git(repoDir, 'commit', '-q', '-m', 'initial');
   git(repoDir, 'remote', 'add', 'origin', origin);
   git(repoDir, 'push', '-q', '-u', 'origin', 'main');
 
@@ -154,8 +154,8 @@ export function sandbox(
     origin,
     env,
     git: (...args) => git(repoDir, ...args),
-    /** Lanza `factory <args>` en el repo. `input` es el stdin (respuestas de un asistente). Devuelve { code, stdout, stderr }. */
-    // El límite solo corta un `factory` colgado: bajo carga de CPU uno normal puede tardar más de 60 s.
+    /** Runs `factory <args>` in the repo. `input` is stdin (answers for an assistant). Returns { code, stdout, stderr }. */
+    // The limit only cuts off a hung `factory`: under CPU load a normal one can take longer than 60 s.
     run(args, { timeout = 180_000, input = '' } = {}) {
       const r = spawnSync(process.execPath, [BIN, ...args], {
         cwd: repoDir,
@@ -177,14 +177,14 @@ export function sandbox(
     claudeCalls() {
       return readLog(claudeLog);
     },
-    /** Invocaciones del `codex` falso: args y stdin recibido. */
+    /** Invocations of the fake `codex`: args and stdin received. */
     codexCalls() {
       return readLog(codexLog);
     },
   };
 }
 
-// Lee un registro JSONL de un doble; sin registro, lista vacía.
+// Reads a JSONL record from a double; with no record, an empty list.
 function readLog(file) {
   try {
     return readFileSync(file, 'utf8')
@@ -196,7 +196,7 @@ function readLog(file) {
   }
 }
 
-/** PID del daemon que guarda `factory start` en el repo; 0 si no hay. */
+/** PID of the daemon that `factory start` saves in the repo; 0 if there is none. */
 export function pidDelDaemon(repo) {
   try {
     return Number(readFileSync(join(repo, '.factory', 'factory.pid'), 'utf8').trim()) || 0;
@@ -205,7 +205,7 @@ export function pidDelDaemon(repo) {
   }
 }
 
-/** ¿Sigue vivo el proceso `pid`? Un PID no válido (0, negativo) es "no". */
+/** Is the process `pid` still alive? An invalid PID (0, negative) counts as "no". */
 export function estaVivo(pid) {
   if (!(pid > 0)) return false;
   try {
@@ -216,13 +216,13 @@ export function estaVivo(pid) {
   }
 }
 
-/** Espera (máx. 5 s) a que muera `pid`. No envía señales: para el proceso la factory. */
+/** Waits (max 5 s) for `pid` to die. Sends no signals: the factory stops the process. */
 export async function esperarFin(pid) {
   const limite = Date.now() + 5000;
   while (estaVivo(pid) && Date.now() < limite) await new Promise((r) => setTimeout(r, 50));
 }
 
-/** ¿Esta llamada a `gh` cambia algo en GitHub? */
+/** Does this `gh` call change anything on GitHub? */
 export function isGhWrite(args) {
   const [a, b] = args;
   if (a === 'api') {

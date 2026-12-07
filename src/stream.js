@@ -1,24 +1,24 @@
-// Ejecución de un proceso con salida en vivo, con prefijo `#N [paso]`.
-// Soporta timeout (mata el proceso y cuenta como fallo) y un formateador
-// opcional por línea (usado por el adaptador claude con stream-json).
+// Runs a process with live output, with prefix `#N [step]`.
+// Supports a timeout (kills the process and counts as a failure) and an optional
+// per-line formatter (used by the claude adapter with stream-json).
 
 import { spawn, spawnSync } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
 
 export class StepTimeoutError extends Error {
   constructor(step) {
-    super(`el paso "${step}" superó el tiempo de espera`);
+    super(`step "${step}" timed out`);
     this.name = 'StepTimeoutError';
     this.step = step;
   }
 }
 
-// Ejecuta `cmd` con `args` y emite cada línea de salida (stdout y stderr)
-// con el prefijo dado. Devuelve { code, stdout, stderr, timedOut }.
-// Si `timeoutMs` se agota, mata el proceso y timedOut = true.
-// Si se pasa `stdin`, se escribe en la entrada estándar y se cierra (siempre se cierra,
-// para que un proceso que lea la entrada no se quede esperando). Con `shell: true`,
-// `cmd` es una línea de comando que ejecuta la shell del sistema.
+// Runs `cmd` with `args` and emits each line of output (stdout and stderr)
+// with the given prefix. Returns { code, stdout, stderr, timedOut }.
+// If `timeoutMs` runs out, kills the process and sets timedOut = true.
+// If `stdin` is passed, it is written to standard input and closed (it is always closed,
+// so that a process that reads the input does not wait forever). With `shell: true`,
+// `cmd` is a command line run by the system shell.
 export function spawnStream({
   cmd,
   args = [],
@@ -43,15 +43,15 @@ export function spawnStream({
       }
     };
 
-    // En POSIX, el hijo lidera su propio grupo de procesos para que el timeout mate también a
-    // sus nietos (con shell, la shell y el comando). En Windows se usa taskkill /T.
+    // On POSIX, the child leads its own process group so that the timeout also kills
+    // its grandchildren (with shell, the shell and the command). On Windows, taskkill /T is used.
     const child = spawn(cmd, args, { cwd, env, shell, detached: process.platform !== 'win32' });
-    // Si el proceso termina sin leer la entrada, escribir en ella da EPIPE: no es un fallo del paso.
+    // If the process ends without reading its input, writing to it gives EPIPE: that is not a step failure.
     child.stdin.on('error', () => {});
     child.stdin.end(stdin);
 
-    // Un chunk puede cortar una línea (o un carácter UTF-8) por la mitad: se guarda
-    // el resto hasta que llegue el fin de línea, y se vacía al cerrar el proceso.
+    // A chunk may cut a line (or a UTF-8 character) in half: the remainder is kept
+    // until the end of line arrives, and flushed when the process closes.
     const pending = { stdout: '', stderr: '' };
     const decoders = { stdout: new StringDecoder('utf8'), stderr: new StringDecoder('utf8') };
 
@@ -95,26 +95,26 @@ export function spawnStream({
     if (timeoutMs && timeoutMs > 0) {
       timer = setTimeout(() => {
         timedOut = true;
-        // En Windows, matar la shell no mata a sus hijos y un hijo con el worktree como
-        // directorio de trabajo bloquea su borrado: se mata el árbol entero con taskkill.
+        // On Windows, killing the shell does not kill its children, and a child with the
+        // worktree as working directory blocks its deletion: the whole tree is killed with taskkill.
         if (process.platform === 'win32' && child.pid) {
           spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
         } else if (child.pid) {
-          // Grupo de procesos (ver spawn): un PID negativo mata al líder y a todos sus hijos.
+          // Process group (see spawn): a negative PID kills the leader and all its children.
           try {
             process.kill(-child.pid, 'SIGKILL');
           } catch {
-            // el grupo ya no existe
+            // the group no longer exists
           }
         }
         try {
           child.kill('SIGKILL');
         } catch {
-          // mejor esfuerzo
+          // best effort
         }
-        // Con shell, matar la shell no mata a sus hijos, que pueden seguir con las tuberías
-        // abiertas: se cierran aquí para que el proceso no espere a un hijo huérfano, no se
-        // espera a 'close' y el paso cuenta como fallo ya.
+        // With shell, killing the shell does not kill its children, which may keep the pipes
+        // open: they are closed here so the process does not wait for an orphaned child.
+        // 'close' is not awaited, and the step already counts as failed.
         child.stdout.destroy();
         child.stderr.destroy();
         flush();

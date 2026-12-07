@@ -1,8 +1,8 @@
-// Adaptador del harness personalizado (sin verificar).
-// El comando lo escribe el usuario en `harness_command` de factory.yaml. Se ejecuta
-// con la shell del sistema, así que su portabilidad es responsabilidad del usuario.
-// Marcadores: {agent} (nombre del agente) y {prompt_file} (ruta de context.md).
-// Cada valor se sustituye entre comillas dobles: no las pongas en la plantilla.
+// Custom harness adapter (unverified).
+// The user writes the command in `harness_command` of factory.yaml. It runs in the
+// system shell, so its portability is the user's responsibility.
+// Placeholders: {agent} (agent name) and {prompt_file} (path of context.md).
+// Each value is substituted inside double quotes: do not add quotes in the template.
 
 export const PROMPT_PLACEHOLDER = '{prompt_file}';
 
@@ -21,20 +21,20 @@ export const custom = {
   },
 };
 
-// Devuelve el problema de una plantilla de comando, o null si es válida.
-export function plantillaProblema(template) {
+// Returns the problem with a command template, or null if it is valid.
+export function templateProblem(template) {
   if (typeof template !== 'string' || !template.trim()) {
-    return 'harness custom necesita una plantilla de comando (`harness_command`) con {prompt_file}';
+    return 'harness custom needs a command template (`harness_command`) with {prompt_file}';
   }
   if (!template.includes(PROMPT_PLACEHOLDER)) {
-    return `la plantilla de comando debe contener ${PROMPT_PLACEHOLDER}: ${template}`;
+    return `the command template must contain ${PROMPT_PLACEHOLDER}: ${template}`;
   }
   return null;
 }
 
-// En POSIX la shell expande $, comillas invertidas y \ dentro de comillas dobles: se escapan.
-// En Windows la shell es cmd.exe; sus reglas de escapado no se aplican aquí, así que solo se
-// entrecomilla (una ruta con " o % no se sustituye bien).
+// On POSIX the shell expands $, backticks and \ inside double quotes: they are escaped.
+// On Windows the shell is cmd.exe; its escaping rules do not apply here, so the value is
+// only wrapped in quotes (a path with " or % is not substituted correctly).
 function fill(template, valores) {
   const entre = (v) =>
     process.platform === 'win32' ? `"${v}"` : `"${String(v).replace(/["\\$`]/g, '\\$&')}"`;

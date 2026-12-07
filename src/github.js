@@ -144,3 +144,11 @@ export function labelActorCanWrite(repo, number, labelName) {
     throw err;
   }
 }
+
+// Quita y pone labels de un issue en una sola llamada. gh tolera quitar labels que el issue no tiene.
+export function transicion(config, number, { quitar = [], poner = [] }) {
+  const args = ['issue', 'edit', String(number), '--repo', config.repo];
+  for (const l of quitar) args.push('--remove-label', l);
+  for (const l of poner) args.push('--add-label', l);
+  gh(args);
+}

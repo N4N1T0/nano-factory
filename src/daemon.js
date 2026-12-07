@@ -16,7 +16,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { limpiar } from './cleanup.js';
 import { preflight, printChecks } from './doctor.js';
-import { gh, ghJson, labelActorCanWrite, listByLabel, listReady } from './github.js';
+import { ghJson, labelActorCanWrite, listByLabel, listReady, transicion } from './github.js';
 import { ensureLabels } from './labels.js';
 import { lockFile, pidAlive } from './lock.js';
 import { commentIssue, executeIssue } from './run.js';
@@ -129,17 +129,10 @@ function recuperarHuérfanos(config, _cwd) {
       vivo = pid > 0 && pidAlive(pid);
     }
     if (!vivo) {
-      gh([
-        'issue',
-        'edit',
-        String(number),
-        '--repo',
-        config.repo,
-        '--remove-label',
-        config.labels.in_progress,
-        '--add-label',
-        config.labels.failed,
-      ]);
+      transicion(config, number, {
+        quitar: [config.labels.in_progress],
+        poner: [config.labels.failed],
+      });
       commentIssue(
         config,
         number,
@@ -159,15 +152,7 @@ async function procesarUno(config, _cwd) {
 
   // ¿Quién puso el label tiene permiso de escritura?
   if (!(await labelActorCanWrite(config.repo, number, config.labels.ready))) {
-    gh([
-      'issue',
-      'edit',
-      String(number),
-      '--repo',
-      config.repo,
-      '--remove-label',
-      config.labels.ready,
-    ]);
+    transicion(config, number, { quitar: [config.labels.ready] });
     commentIssue(
       config,
       number,

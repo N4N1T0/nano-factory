@@ -70,10 +70,10 @@ pipeline:
   max_iterations: 3
   setup: ["npm ci"]
   steps:
-    - { name: triage, agent: triage }
+    - { name: triage, agent: triage, needs_info: true }
     - { name: research, agent: research }
     - { name: implement, agent: implement }
-    - { name: review, agent: review, on_fail: implement }
+    - { name: review, agent: review, on_fail: implement, read_only: true, scope: research }
     - { name: gates, command: ["npm test", "npm run lint"], on_fail: implement }
     - { name: ship, agent: ship, pr: true }
 

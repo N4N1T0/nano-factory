@@ -83,6 +83,9 @@ export function stopDaemon({ cwd = process.cwd() } = {}) {
 export async function runDaemon(config, { cwd = process.cwd() } = {}) {
   ensureLabels(config);
   recuperarHuérfanos(config, cwd);
+  console.log(
+    `Watching ${config.repo} for issues labelled ${config.labels.ready} every ${config.poll_seconds}s.`,
+  );
 
   let busy = false;
   let ultimaLimpieza = null; // null: never; the first time the daemon is free

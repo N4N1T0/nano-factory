@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
@@ -49,6 +49,32 @@ test('factory start with a correct preflight creates a PID and a log', async (t)
     assert.ok(pid > 0, `invalid PID: ${pid}`);
   } finally {
     // Stopped even if an assertion fails, and nothing continues until the daemon has died.
+    sb.run(['stop']);
+    await esperarFin(pid);
+  }
+});
+
+test('the daemon announces what it watches when it starts, even with no issues ready', async (t) => {
+  const sb = sandbox(t, {
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: { steps: [{ name: 'build', command: ['echo ok'] }] },
+    },
+  });
+
+  const r = sb.run(['start']);
+  const pid = pidDelDaemon(sb.repo);
+  const log = join(sb.repo, '.factory', 'factory.log');
+  const expected = /Watching acme\/widgets for issues labelled factory-ready every 60s\./;
+  try {
+    assert.equal(r.code, 0, r.stderr);
+    for (let i = 0; i < 100; i++) {
+      if (expected.test(readFileSync(log, 'utf8'))) break;
+      await new Promise((ok) => setTimeout(ok, 200));
+    }
+    assert.match(readFileSync(log, 'utf8'), expected);
+  } finally {
     sb.run(['stop']);
     await esperarFin(pid);
   }

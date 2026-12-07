@@ -8,6 +8,7 @@ import { dryRun } from '../src/dry.js';
 import { init } from '../src/init.js';
 import { labelsCommand } from '../src/labels.js';
 import { runManual } from '../src/run.js';
+import { update, version } from '../src/update.js';
 
 const USAGE = `Usage:
   factory init [--harness claude|codex|custom] [--repo owner/repo] [--setup CMD,...] [--gates CMD,...] [--command TEMPLATE] [--agents DIR] [--skills DIR] [--force]
@@ -16,6 +17,8 @@ const USAGE = `Usage:
   factory <number> --dry-run
   factory labels [--dry-run]
   factory cleanup [--dry-run]
+  factory update [--dry-run]
+  factory --version | -v
   factory help`;
 
 const NOT_YET = new Set();
@@ -81,6 +84,11 @@ function initMensaje(r) {
 
 async function main(argv) {
   const { command, rest, flags, flagValues } = parseArgs(argv);
+
+  if (command === '-v' || flags.has('version')) {
+    console.log(version());
+    return 0;
+  }
 
   if (!command || command === 'help' || flags.has('help')) {
     console.log(USAGE);
@@ -159,6 +167,17 @@ async function main(argv) {
       console.error(process.env.FACTORY_DEBUG ? err.stack : err.message);
       return 1;
     }
+  }
+
+  if (command === 'update') {
+    const unknown = [...flags].filter((f) => f !== 'dry-run');
+    if (unknown.length || rest.length) {
+      console.error(
+        `Invalid arguments: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
+      );
+      return 1;
+    }
+    return update({ dry: flags.has('dry-run') });
   }
 
   if (command === 'init') {

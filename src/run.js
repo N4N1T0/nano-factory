@@ -1,6 +1,6 @@
 import { leerShip } from './artefactos.js';
 import { removeWorktree } from './git.js';
-import { gh, ghJson } from './github.js';
+import { gh, ghJson, transicion } from './github.js';
 import { configuredLabels } from './labels.js';
 import { acquireLock, releaseLock } from './lock.js';
 import { processIssue } from './pipeline.js';
@@ -16,18 +16,8 @@ function hasLabel(issue, name) {
 
 // Claim: quita factory-ready y los resultados de ejecuciones anteriores, y añade factory-in-progress.
 export function claimIssue(config, number) {
-  const args = ['issue', 'edit', String(number), '--repo', config.repo];
-  // Quitar sin comprobar antes: gh tolera las labels que no existan en el issue.
-  for (const label of [
-    config.labels.ready,
-    config.labels.failed,
-    config.labels.needs_info,
-    config.labels.review,
-  ]) {
-    args.push('--remove-label', label);
-  }
-  args.push('--add-label', config.labels.in_progress);
-  gh(args);
+  const { ready, failed, needs_info, review, in_progress } = config.labels;
+  transicion(config, number, { quitar: [ready, failed, needs_info, review], poner: [in_progress] });
 }
 
 // Añade un comentario al issue.
@@ -36,50 +26,21 @@ export function commentIssue(config, number, body) {
 }
 
 export function finalizar(config, number, result) {
-  gh([
-    'issue',
-    'edit',
-    String(number),
-    '--repo',
-    config.repo,
-    '--remove-label',
-    config.labels.in_progress,
-  ]);
-
-  if (result.outcome === 'review') {
-    gh([
-      'issue',
-      'edit',
-      String(number),
-      '--repo',
-      config.repo,
-      '--add-label',
-      config.labels.review,
-    ]);
-  } else if (result.outcome === 'failed') {
-    gh([
-      'issue',
-      'edit',
-      String(number),
-      '--repo',
-      config.repo,
-      '--add-label',
-      config.labels.failed,
-    ]);
-    const body = `Factory falló en el issue #${number}.\n\n\`\`\`\n${result.log}\n\`\`\``;
-    commentIssue(config, number, body);
+  const { in_progress, review, failed, needs_info } = config.labels;
+  const final = { review, failed, needs_info }[result.outcome];
+  transicion(config, number, { quitar: [in_progress], poner: final ? [final] : [] });
+  if (result.outcome === 'failed') {
+    commentIssue(
+      config,
+      number,
+      `Factory falló en el issue #${number}.\n\n\`\`\`\n${result.log}\n\`\`\``,
+    );
   } else if (result.outcome === 'needs_info') {
-    gh([
-      'issue',
-      'edit',
-      String(number),
-      '--repo',
-      config.repo,
-      '--add-label',
-      config.labels.needs_info,
-    ]);
-    const body = `Factory necesita más información en el issue #${number}.\n\n${result.log}`;
-    commentIssue(config, number, body);
+    commentIssue(
+      config,
+      number,
+      `Factory necesita más información en el issue #${number}.\n\n${result.log}`,
+    );
   }
 }
 

@@ -27,7 +27,8 @@ factory-review (success)  |  factory-failed (error, with comment and log)
 - **One worktree per issue**, created from `origin/<base>`, with `setup` to install dependencies.
 - **`agent` or `command` steps**, with `on_fail` to go back to an earlier step. At most 3 loop-backs per issue (`max_iterations`); after that, `factory-failed`.
 - **needs-info:** once the author replies, put `factory-ready` back by hand.
-- **Live output** prefixed with `#N [step]`.
+- **Live output** prefixed with `#N [step]`; how much it shows is set under `output:`.
+- **Commits as the `gh` user**, with their GitHub noreply address, so deploy integrations (e.g. Vercel) accept the author. No `user.name`/`user.email` needed on the machine.
 
 ## Requirements
 
@@ -56,8 +57,8 @@ factory stop
 | Command | What it does |
 | --- | --- |
 | `factory init [--harness claude\|codex\|custom] [--repo owner/repo] [--setup CMD,...] [--gates CMD,...] [--command TEMPLATE] [--agents DIR] [--skills DIR] [--force]` | Sets up the repo. Asks on stdin for whatever is not given as a flag. Without `--force` it does not overwrite existing files or `factory.yaml`. `--agents` only accepts the harness folder; `--command` only applies to `custom`. |
-| `factory start` / `factory stop` | `start` runs the preflight, then starts the background daemon. `stop` sends SIGTERM to it and removes the PID file. PID in `.factory/factory.pid`, log in `.factory/factory.log`. One daemon per clone: `start` refuses while one is alive. |
-| `factory list` | Lists running daemons across repos: PID, repo, uptime and path. Works from any folder. |
+| `factory start` / `factory stop` | `start` runs the preflight, then starts the background daemon, which logs what it watches (`Watching owner/repo for issues labelled factory-ready every 60s.`). `stop` sends SIGTERM to it and removes the PID file. PID in `.factory/factory.pid`, log in `.factory/factory.log`. One daemon per clone: `start` refuses while one is alive. |
+| `factory list` | Lists running daemons across repos: PID, repo, uptime and path. Works from any folder. Reads the index in `~/.factory/daemons/` and drops entries of dead daemons. |
 | `factory run` | Daemon in the foreground: creates missing labels, moves orphaned issues to `factory-failed`, then polls every `poll_seconds`. |
 | `factory <number> [--force]` | Runs one issue by hand. `--force` retries one stuck in in-progress, starting from a clean branch, and also updates an open PR. |
 | `factory <number> --dry-run` | Shows the plan, template, mentions and preflight without changing anything. |
@@ -65,6 +66,9 @@ factory stop
 | `factory cleanup [--dry-run]` | Removes worktrees and `factory/issue-N` branches (local and on origin) of issues whose PR was merged at least `cleanup.after_hours` ago. Works even with `cleanup.enabled: false`. |
 | `factory update [--dry-run]` | Updates the global install it runs from to the latest version on npm (`npm install -g --prefix <its prefix> nano-factory@latest`); does nothing if already on it. Running daemons keep the old version until restarted. `--dry-run` only shows what it would install. |
 | `factory --version` / `-v` | Prints the installed version. |
+| `factory help` | Prints the usage. |
+
+Set `FACTORY_DEBUG=1` to see the full stack trace when a command fails.
 
 Before starting, the preflight checks `gh` authentication and push permission, that the base branch exists, the labels, and that the PR template, `.gitattributes` and agents are on the base branch. It also checks the reviewer mentions. A failed check stops `start`; a warning does not.
 
@@ -93,11 +97,33 @@ pr:
   template: .factory/pr-template.md
   draft: false
   reviewers: ["@claude", "@copilot"]   # or auto, or none
+
+output:
+  verbose: true      # false: only start and verdict per step, plus failures
+  separator: false   # true: a line with the issue number and title at the start of each issue
 ```
 
 Mentions are quoted: in YAML an unquoted value cannot start with `@`. Agents are defined as files in the harness's folder (e.g. `.claude/agents/`); the YAML only maps steps to agents. Full example in section 6 of the [design](docs/handoff-diseno.md).
 
-Other keys: `workdir` (default `.factory/work`); `harness_command` (the command template, required with `harness: custom`); `labels` (rename any of the five labels); `pipeline.step_timeout_minutes` (default 30) and per-step `timeout_minutes`; and `cleanup`, off by default, with `enabled`, `worktrees`, `local_branches`, `remote_branches`, `after_hours` (24) and `interval_minutes` (60).
+Other keys: `workdir` (default `.factory/work`); `harness_command` (the command template, required with `harness: custom`); `labels` (rename any of the five labels); `pipeline.step_timeout_minutes` (default 30) and per-step `timeout_minutes`; and `cleanup` (see [Clean-up](#clean-up)). `output` takes booleans only (`on`/`off` are rejected); artifacts keep the full agent stream whatever `verbose` says.
+
+## Clean-up
+
+On success the worktree is deleted; the `factory/issue-N` branch stays on origin for the PR. On failure the worktree is kept so you can inspect it. Execution directories are never touched.
+
+Branches and leftover worktrees of merged PRs are removed by the optional `cleanup:` block, off by default:
+
+```yaml
+cleanup:
+  enabled: false          # true: the daemon runs it when idle
+  worktrees: true
+  local_branches: true    # removed with git branch -D, since squash merges make -d refuse
+  remote_branches: true
+  after_hours: 24         # only PRs merged at least this long ago
+  interval_minutes: 60    # at most once per interval, the first time on start-up
+```
+
+It only touches `factory/issue-N` branches and worktrees whose PR was merged. A PR closed without merging, a failed worktree or an issue whose lock is alive is left alone. Actions go to the daemon log or the command output, never to GitHub comments. `factory cleanup` runs one pass by hand, even with `enabled: false`; `--dry-run` only lists what it would remove.
 
 ## Labels
 

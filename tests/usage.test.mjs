@@ -309,6 +309,64 @@ test('factory usage shows unreported values as "not available", never 0', (t) =>
   ]);
 });
 
+test('factory usage totals add only the reported figures; a record without them is not counted as 0', (t) => {
+  const sb = sandbox(t, { config: BASE_CONFIG });
+  seedUsage(sb, {
+    '7/2026-12-01-10-00-00': [
+      rec({
+        step: 'implement',
+        agent: 'implement',
+        duration_ms: 1000,
+        input_tokens: 100,
+        cost_usd: 0.5,
+      }),
+      rec({ step: 'implement', agent: 'implement', harness: 'codex', duration_ms: 2000 }),
+      rec({ step: 'review', agent: 'review', harness: 'codex', duration_ms: 500 }),
+    ],
+  });
+
+  const r = sb.run(['usage']);
+
+  assert.equal(r.code, 0, r.stderr);
+  const NA = 'not available';
+  assert.deepEqual(row(r.stdout, 'agent', 'implement'), [
+    '2',
+    '3.0s',
+    '100',
+    NA,
+    NA,
+    NA,
+    '$0.5000',
+    '0',
+    '0',
+    NA,
+  ]);
+  assert.deepEqual(row(r.stdout, 'agent', 'review'), [
+    '1',
+    '0.5s',
+    NA,
+    NA,
+    NA,
+    NA,
+    NA,
+    '0',
+    '0',
+    NA,
+  ]);
+  assert.deepEqual(row(r.stdout, 'total', 'all'), [
+    '3',
+    '3.5s',
+    '100',
+    NA,
+    NA,
+    NA,
+    '$0.5000',
+    '0',
+    '0',
+    NA,
+  ]);
+});
+
 test('factory usage counts loop-backs, timeouts and permission denials per step and lists issues that reached max_iterations', (t) => {
   const sb = sandbox(t, { config: { ...BASE_CONFIG, pipeline: { max_iterations: 2 } } });
   const at = (issue, execution) => (fields) => rec({ issue, execution, ...fields });

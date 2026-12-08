@@ -484,7 +484,9 @@ test('factory usage --json prints the same totals as the text output', (t) => {
 
   assert.equal(r.code, 0, r.stderr);
   const json = JSON.parse(r.stdout);
-  assert.deepEqual(json.total, {
+  // loop_backs, timeouts and permission_denials are checked by the #96 tests.
+  const { loop_backs, timeouts, permission_denials, ...totals } = json.total;
+  assert.deepEqual(totals, {
     attempts: 3,
     duration_ms: 7000,
     input_tokens: null,
@@ -502,6 +504,9 @@ test('factory usage --json prints the same totals as the text output', (t) => {
     'not available',
     'not available',
     '$0.7000',
+    '0',
+    '0',
+    'not available',
   ]);
   for (const a of json.byAgent) {
     const [attempts, duration] = row(text.stdout, 'agent', a.name);

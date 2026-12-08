@@ -16,8 +16,12 @@ export const NO_USAGE = Object.freeze({
   permission_denials: null,
 });
 
+export function usagePath(execDir) {
+  return join(execDir, 'usage.jsonl');
+}
+
 export function appendUsage(execDir, record) {
-  appendFileSync(join(execDir, 'usage.jsonl'), `${JSON.stringify(record)}\n`);
+  appendFileSync(usagePath(execDir), `${JSON.stringify(record)}\n`);
 }
 
 // Every record under <workdir>/executions/<N>/<execution>/usage.jsonl. Unparseable lines

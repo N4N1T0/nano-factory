@@ -8,6 +8,8 @@
 //   "artifact": "review",                       // name of the JSON (default: the agent)
 //   "extra": { ... },                            // fields added to the JSON
 //   "missing": true,                             // does not write the JSON
+//   "occupy": ["usage.jsonl"],                   // makes a directory of that name in the run dir,
+//                                                // so the factory cannot append to that file
 //   "hang": true,                                // never exits (timeout)
 //   "edit": { "path": "content" },               // writes files in the cwd (worktree)
 //   "exit": 0,                                   // exit code
@@ -54,6 +56,10 @@ if (action.text !== undefined) {
   process.stdout.write(
     `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: action.text }] } })}\n`,
   );
+}
+
+for (const name of action.occupy ?? []) {
+  mkdirSync(join(process.env.FACTORY_RUN_DIR, name), { recursive: true });
 }
 
 for (const [path, content] of Object.entries(action.edit ?? {})) {

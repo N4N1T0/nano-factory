@@ -20,7 +20,7 @@ import { createWorktree, git, removeWorktree, snapshotTree } from './git.js';
 import { harness } from './harnesses/index.js';
 import { branchFor, prContext, resolveReviewers } from './pr.js';
 import { spawnStream } from './stream.js';
-import { appendUsage, NO_USAGE } from './usage.js';
+import { appendUsage, NO_USAGE, usagePath } from './usage.js';
 
 export class PipelineError extends Error {
   constructor(message, { log, keepWorktree = true } = {}) {
@@ -55,7 +55,7 @@ function recordUsage(execDir, record, prefix) {
   try {
     appendUsage(execDir, record);
   } catch (err) {
-    process.stdout.write(`${prefix} usage not recorded: ${err.message}\n`);
+    process.stdout.write(`${prefix} usage not recorded in ${usagePath(execDir)}: ${err.message}\n`);
   }
 }
 

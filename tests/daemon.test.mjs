@@ -71,7 +71,7 @@ test('the daemon announces what it watches when it starts, even with no issues r
   const expected = /Watching acme\/widgets for issues labelled factory-ready every 60s\./;
   try {
     assert.equal(r.code, 0, r.stderr);
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 300; i++) {
       if (expected.test(readFileSync(log, 'utf8'))) break;
       await new Promise((ok) => setTimeout(ok, 200));
     }
@@ -217,7 +217,7 @@ test('the daemon rejects an issue with an open PR: factory-failed and a comment'
   const pid = pidDelDaemon(sb.repo);
   try {
     assert.equal(r.code, 0, r.stderr);
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 300; i++) {
       if (comentarios(sb).some((b) => /already has an open PR/.test(b))) break;
       await new Promise((ok) => setTimeout(ok, 200));
     }

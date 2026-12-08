@@ -55,10 +55,23 @@ const SUMMED = [
   'permission_denials',
 ];
 
+const VERDICTS = ['pass', 'fail', 'needs_info'];
+
+// A record without a verdict is not counted; any verdict outside VERDICTS counts as other.
+function countVerdicts(records) {
+  const counts = { pass: 0, fail: 0, needs_info: 0, other: 0 };
+  for (const { verdict } of records) {
+    if (typeof verdict !== 'string' || !verdict) continue;
+    counts[VERDICTS.includes(verdict) ? verdict : 'other']++;
+  }
+  return counts;
+}
+
 // A sum stays null until some record reports the field, so unreported never becomes 0.
 function total(records) {
   const t = {
     attempts: records.length,
+    verdicts: countVerdicts(records),
     loop_backs: records.filter((r) => r.loop_back).length,
     timeouts: records.filter((r) => r.timed_out === true).length,
   };
@@ -110,6 +123,10 @@ const COLUMNS = [
   ['cache read tokens', (t) => t.cache_read_tokens],
   ['cache write tokens', (t) => t.cache_creation_tokens],
   ['estimated cost (USD)', (t) => (t.cost_usd === null ? NA : `$${t.cost_usd.toFixed(4)}`)],
+  ['pass', (t) => t.verdicts.pass],
+  ['fail', (t) => t.verdicts.fail],
+  ['needs_info', (t) => t.verdicts.needs_info],
+  ['other verdicts', (t) => t.verdicts.other],
   ['loop-backs', (t) => t.loop_backs],
   ['timeouts', (t) => t.timeouts],
   ['permission denials', (t) => t.permission_denials],

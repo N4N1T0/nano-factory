@@ -54,6 +54,7 @@ export const CLEAN_FILES = {
  * @param {object[]} opts.labels existing labels ({ name, color, description })
  * @param {string[]} opts.collaborators repo collaborator logins
  * @param {string[]} opts.users logins that exist as users on GitHub
+ * @param {Record<string,string>} opts.failOnce `gh` subcommands ("issue edit") that fail once with that stderr
  * @param {object} t node:test context, used to clean up when the test ends
  */
 export function sandbox(
@@ -70,6 +71,7 @@ export function sandbox(
     collaborators,
     users,
     pulls = [],
+    failOnce = {},
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-test-'));
@@ -129,6 +131,7 @@ export function sandbox(
         files: { ...all },
         collaborators: collabs,
         users: users ?? collabs,
+        failOnce,
         calls: [],
       },
       null,

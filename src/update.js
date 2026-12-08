@@ -2,10 +2,23 @@
 
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { basename, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { binCommand } from './bin.js';
 
 const PKG = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-const INSTALL = ['install', '-g', `${PKG.name}@latest`];
+const PREFIX = installPrefix();
+const INSTALL = ['install', '-g', ...(PREFIX ? ['--prefix', PREFIX] : []), `${PKG.name}@latest`];
+
+// npm's global layout is <prefix>/lib/node_modules on POSIX and <prefix>/node_modules on Windows;
+// installing into the prefix factory already lives in avoids npm's default one (often root-owned).
+function installPrefix() {
+  const modules = dirname(fileURLToPath(new URL('..', import.meta.url)));
+  if (basename(modules) !== 'node_modules') return null;
+  const up = dirname(modules);
+  if (process.platform === 'win32') return up;
+  return basename(up) === 'lib' ? dirname(up) : null;
+}
 
 /** Version of the installed package, from its package.json. */
 export const version = () => PKG.version;
@@ -26,7 +39,7 @@ function npm(args, stdout) {
 }
 
 /**
- * Updates the global install to the latest published version. Returns the exit code;
+ * Updates the global install, in the prefix factory runs from, to the latest published version. Returns the exit code;
  * npm's stderr and failing exit code pass through. With `dry`, only reports.
  */
 export function update({ dry = false } = {}) {

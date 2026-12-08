@@ -12,7 +12,8 @@
 //   "edit": { "path": "content" },               // writes files in the cwd (worktree)
 //   "exit": 0,                                   // exit code
 //   "stream": [ { ... }, ... ],                  // extra stream-json events, as is
-//   "text": "..."                                // final text of the agent (assistant event)
+//   "text": "...",                               // final text of the agent (assistant event)
+//   "result": { ... }                            // the final result event, as is (usage, cost…)
 // }
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -72,7 +73,7 @@ if (action.hang) {
     );
   }
   process.stdout.write(
-    `${JSON.stringify({ type: 'result', subtype: 'success', result: `fake ${agent}: ${action.verdict ?? 'no verdict'}` })}\n`,
+    `${JSON.stringify(action.result ?? { type: 'result', subtype: 'success', result: `fake ${agent}: ${action.verdict ?? 'no verdict'}` })}\n`,
   );
   // No process.exit(): with stdout in a pipe the write is asynchronous on Linux, and exit
   // cuts the output at 64 KiB (the 300 KB line arrived split; see A6).

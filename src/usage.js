@@ -47,6 +47,7 @@ export function readUsage(workdir) {
 
 const SUMMED = [
   'duration_ms',
+  'num_turns',
   'input_tokens',
   'output_tokens',
   'cache_read_tokens',
@@ -118,6 +119,7 @@ const NA = 'not available';
 const COLUMNS = [
   ['attempts', (t) => String(t.attempts)],
   ['duration', (t) => (t.duration_ms === null ? NA : `${(t.duration_ms / 1000).toFixed(1)}s`)],
+  ['turns', (t) => t.num_turns],
   ['input tokens', (t) => t.input_tokens],
   ['output tokens', (t) => t.output_tokens],
   ['cache read tokens', (t) => t.cache_read_tokens],

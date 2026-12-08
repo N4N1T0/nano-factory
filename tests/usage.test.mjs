@@ -270,6 +270,7 @@ test('factory usage prints totals by agent, by step and overall across execution
   assert.deepEqual(row(r.stdout, 'agent', 'implement'), [
     '2',
     '15.0s',
+    'not available',
     '120',
     '1300',
     '6000',
@@ -286,6 +287,7 @@ test('factory usage prints totals by agent, by step and overall across execution
   assert.deepEqual(row(r.stdout, 'agent', 'review'), [
     '1',
     '3.0s',
+    'not available',
     '7',
     '70',
     '700',
@@ -302,6 +304,7 @@ test('factory usage prints totals by agent, by step and overall across execution
   assert.deepEqual(row(r.stdout, 'step', 'implement'), [
     '2',
     '15.0s',
+    'not available',
     '120',
     '1300',
     '6000',
@@ -318,6 +321,7 @@ test('factory usage prints totals by agent, by step and overall across execution
   assert.deepEqual(row(r.stdout, 'total', 'all'), [
     '4',
     '20.0s',
+    'not available',
     '127',
     '1370',
     '6700',
@@ -348,6 +352,7 @@ test('factory usage shows unreported values as "not available", never 0', (t) =>
   assert.deepEqual(row(r.stdout, 'step', 'test'), [
     '1',
     '2.0s',
+    'not available',
     NA,
     NA,
     NA,
@@ -364,6 +369,7 @@ test('factory usage shows unreported values as "not available", never 0', (t) =>
   assert.deepEqual(row(r.stdout, 'agent', '(command)'), [
     '1',
     '2.0s',
+    'not available',
     NA,
     NA,
     NA,
@@ -402,6 +408,7 @@ test('factory usage totals add only the reported figures; a record without them 
   assert.deepEqual(row(r.stdout, 'agent', 'implement'), [
     '2',
     '3.0s',
+    'not available',
     '100',
     NA,
     NA,
@@ -418,6 +425,7 @@ test('factory usage totals add only the reported figures; a record without them 
   assert.deepEqual(row(r.stdout, 'agent', 'review'), [
     '1',
     '0.5s',
+    'not available',
     NA,
     NA,
     NA,
@@ -434,6 +442,7 @@ test('factory usage totals add only the reported figures; a record without them 
   assert.deepEqual(row(r.stdout, 'total', 'all'), [
     '3',
     '3.5s',
+    'not available',
     '100',
     NA,
     NA,
@@ -485,7 +494,7 @@ test('factory usage counts loop-backs, timeouts and permission denials per step 
   assert.match(r.stdout, /Reached max_iterations \(2\): #7$/m);
 });
 
-const verdictsOf = (cells) => cells.slice(7, 11);
+const verdictsOf = (cells) => cells.slice(8, 12);
 
 test('factory usage counts verdicts per agent, per step and overall; a record without a verdict is not counted', (t) => {
   const sb = sandbox(t, { config: BASE_CONFIG });
@@ -556,6 +565,70 @@ test('factory usage counts verdicts per agent, per step and overall; a record wi
   assert.deepEqual(verdictsOf(row(issue.stdout, 'total', 'all')), ['1', '1', '1', '0']);
   const since = sb.run(['usage', '--since', '2026-12-02']);
   assert.deepEqual(verdictsOf(row(since.stdout, 'total', 'all')), ['0', '1', '0', '1']);
+});
+
+const turnsOf = (cells) => cells[2];
+
+test('factory usage sums turns per agent, per step and overall; a record without num_turns is not counted as 0', (t) => {
+  const sb = sandbox(t, { config: BASE_CONFIG });
+  seedUsage(sb, {
+    '7/2026-12-01-10-00-00': [
+      rec({
+        issue: 7,
+        step: 'implement',
+        agent: 'implement',
+        num_turns: 12,
+        at: '2026-12-01T10:00:00.000Z',
+      }),
+      rec({ issue: 7, step: 'test', agent: '', at: '2026-12-01T10:01:00.000Z' }),
+      rec({
+        issue: 7,
+        step: 'review',
+        agent: 'review',
+        num_turns: 4,
+        at: '2026-12-01T10:02:00.000Z',
+      }),
+    ],
+    '8/2026-12-02-10-00-00': [
+      rec({
+        issue: 8,
+        step: 'implement',
+        agent: 'implement',
+        num_turns: 30,
+        at: '2026-12-02T10:00:00.000Z',
+      }),
+      rec({
+        issue: 8,
+        step: 'review',
+        agent: 'review',
+        harness: 'codex',
+        at: '2026-12-02T10:01:00.000Z',
+      }),
+    ],
+  });
+
+  const r = sb.run(['usage']);
+
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /^agent .* {2}duration +turns +input tokens /m);
+  assert.equal(turnsOf(row(r.stdout, 'agent', 'implement')), '42');
+  assert.equal(turnsOf(row(r.stdout, 'agent', 'review')), '4');
+  assert.equal(turnsOf(row(r.stdout, 'agent', '(command)')), 'not available');
+  assert.equal(turnsOf(row(r.stdout, 'step', 'implement')), '42');
+  assert.equal(turnsOf(row(r.stdout, 'step', 'test')), 'not available');
+  assert.equal(turnsOf(row(r.stdout, 'total', 'all')), '46');
+
+  const json = JSON.parse(sb.run(['usage', '--json']).stdout);
+  assert.equal(json.total.num_turns, 46);
+  assert.equal(json.byAgent.find((a) => a.name === 'implement').num_turns, 42);
+  assert.equal(json.byAgent.find((a) => a.name === '(command)').num_turns, null);
+  assert.equal(json.byStep.find((s) => s.name === 'review').num_turns, 4);
+
+  const issue = sb.run(['usage', '--issue', '7']);
+  assert.equal(turnsOf(row(issue.stdout, 'total', 'all')), '16');
+  const since = sb.run(['usage', '--since', '2026-12-02']);
+  assert.equal(turnsOf(row(since.stdout, 'total', 'all')), '30');
+  assert.equal(turnsOf(row(since.stdout, 'agent', 'review')), 'not available');
 });
 
 test('factory usage says when no issue reached max_iterations', (t) => {
@@ -737,6 +810,7 @@ test('factory usage --json prints the same totals as the text output', (t) => {
   assert.deepEqual(totals, {
     attempts: 3,
     duration_ms: 7000,
+    num_turns: null,
     input_tokens: null,
     output_tokens: null,
     cache_read_tokens: null,
@@ -748,6 +822,7 @@ test('factory usage --json prints the same totals as the text output', (t) => {
   assert.deepEqual(row(text.stdout, 'total', 'all'), [
     '3',
     '7.0s',
+    'not available',
     'not available',
     'not available',
     'not available',

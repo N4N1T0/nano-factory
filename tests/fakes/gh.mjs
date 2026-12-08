@@ -65,6 +65,13 @@ function validarContrato(argv) {
   }
 }
 validarContrato(args);
+const falla = args.slice(0, 2).join(' ');
+if (state.failOnce?.[falla]) {
+  const msg = state.failOnce[falla];
+  delete state.failOnce[falla];
+  save();
+  fail(msg);
+}
 const flag = (name) => {
   const i = args.indexOf(name);
   return i === -1 ? undefined : args[i + 1];

@@ -190,6 +190,8 @@ export async function runDaemon(config, { cwd = process.cwd() } = {}) {
           console.error(`[cleanup] failed: ${err.message}`);
         }
       }
+    } catch (err) {
+      console.error(`[daemon] poll failed, retrying on the next one: ${err.message}`);
     } finally {
       busy = false;
     }

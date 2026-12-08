@@ -195,6 +195,45 @@ function comentarios(sb) {
   return (sb.ghState().issues[7].comments ?? []).map((c) => c.body);
 }
 
+test('a transient gh error does not kill the daemon: it logs it and retries on the next poll', async (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B', labels: [{ name: 'factory-ready' }] } },
+    files: FILES,
+    pulls: [
+      {
+        number: 3,
+        head: { ref: 'factory/issue-7' },
+        state: 'open',
+        url: 'https://github.com/acme/widgets/pull/3',
+      },
+    ],
+    failOnce: { 'issue edit': 'error fetching labels: GraphQL: Something went wrong' },
+    config: {
+      ...BASE_CONFIG,
+      poll_seconds: 1,
+      pipeline: { steps: [{ name: 'build', command: ['echo ok'] }] },
+    },
+  });
+
+  const r = sb.run(['start']);
+  const pid = pidDelDaemon(sb.repo);
+  try {
+    assert.equal(r.code, 0, r.stderr);
+    for (let i = 0; i < 300; i++) {
+      if (comentarios(sb).some((b) => /already has an open PR/.test(b))) break;
+      await new Promise((ok) => setTimeout(ok, 200));
+    }
+    assert.ok(comentarios(sb).some((b) => /already has an open PR/.test(b)));
+    assert.match(
+      readFileSync(join(sb.repo, '.factory', 'factory.log'), 'utf8'),
+      /Something went wrong/,
+    );
+  } finally {
+    sb.run(['stop']);
+    await esperarFin(pid);
+  }
+});
+
 test('the daemon rejects an issue with an open PR: factory-failed and a comment', async (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B', labels: [{ name: 'factory-ready' }] } },

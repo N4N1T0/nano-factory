@@ -48,11 +48,16 @@ const SUMMED = [
   'cache_read_tokens',
   'cache_creation_tokens',
   'cost_usd',
+  'permission_denials',
 ];
 
 // A sum stays null until some record reports the field, so unreported never becomes 0.
 function total(records) {
-  const t = { attempts: records.length };
+  const t = {
+    attempts: records.length,
+    loop_backs: records.filter((r) => r.loop_back).length,
+    timeouts: records.filter((r) => r.timed_out === true).length,
+  };
   for (const f of SUMMED) {
     const values = records.map((r) => r[f]).filter((v) => typeof v === 'number');
     t[f] = values.length ? values.reduce((a, b) => a + b, 0) : null;
@@ -69,12 +74,26 @@ function groupBy(records, key) {
   return [...groups].map(([name, rs]) => ({ name, ...total(rs) }));
 }
 
-// Totals by agent (commands under "(command)"), by step and overall.
-export function summarise(records) {
+// An attempt loops back when the next attempt of its execution has a higher iteration.
+function markLoopBacks(records) {
+  return records.map((r, i) => {
+    const next = records[i + 1];
+    const same = next && next.issue === r.issue && next.execution === r.execution;
+    return { ...r, loop_back: Boolean(same && (next.iteration ?? 0) > (r.iteration ?? 0)) };
+  });
+}
+
+// Totals by agent (commands under "(command)"), by step and overall, and the issues whose
+// loop-backs reached `maxIterations`. Records must be in file order, as readUsage returns them.
+export function summarise(records, maxIterations) {
+  const marked = markLoopBacks(records);
+  const exhausted = marked.filter((r) => (r.iteration ?? 0) >= maxIterations).map((r) => r.issue);
   return {
-    byAgent: groupBy(records, (r) => r.agent || '(command)'),
-    byStep: groupBy(records, (r) => r.step),
-    total: total(records),
+    byAgent: groupBy(marked, (r) => r.agent || '(command)'),
+    byStep: groupBy(marked, (r) => r.step),
+    total: total(marked),
+    maxIterations,
+    maxIterationsReached: [...new Set(exhausted)].sort((a, b) => a - b),
   };
 }
 
@@ -87,6 +106,9 @@ const COLUMNS = [
   ['cache read tokens', (t) => t.cache_read_tokens],
   ['cache write tokens', (t) => t.cache_creation_tokens],
   ['estimated cost (USD)', (t) => (t.cost_usd === null ? NA : `$${t.cost_usd.toFixed(4)}`)],
+  ['loop-backs', (t) => t.loop_backs],
+  ['timeouts', (t) => t.timeouts],
+  ['permission denials', (t) => t.permission_denials],
 ];
 
 function table(title, rows) {
@@ -113,6 +135,10 @@ export function formatUsage(summary) {
     table('step', summary.byStep),
     '',
     table('total', [{ name: 'all', ...summary.total }]),
+    '',
+    `Reached max_iterations (${summary.maxIterations}): ${
+      summary.maxIterationsReached.map((n) => `#${n}`).join(', ') || 'none'
+    }`,
     '',
     'Cost is an estimate reported by the harness, not a bill.',
   ].join('\n');

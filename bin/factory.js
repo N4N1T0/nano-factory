@@ -191,8 +191,9 @@ async function main(argv) {
       return 1;
     }
     try {
-      const workdir = resolve(cwd, loadConfig(cwd).workdir);
-      console.log(formatUsage(summarise(readUsage(workdir))));
+      const config = loadConfig(cwd);
+      const workdir = resolve(cwd, config.workdir);
+      console.log(formatUsage(summarise(readUsage(workdir), config.pipeline.max_iterations)));
       return 0;
     } catch (err) {
       console.error(process.env.FACTORY_DEBUG ? err.stack : err.message);

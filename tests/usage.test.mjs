@@ -119,3 +119,84 @@ test('the user-visible output of an agent step does not show usage', (t) => {
   assert.match(r.stdout, /#7 \[triage\] {3}Looks clear\./);
   assert.doesNotMatch(r.stdout, /usage|0\.0123|cost/i);
 });
+
+function costing(verdict, cost) {
+  return { verdict, result: { ...REPORTED, total_cost_usd: cost } };
+}
+
+test('a failing step that loops back writes one record per attempt and keeps the earlier ones', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        max_iterations: 2,
+        steps: [
+          { name: 'ok', agent: 'ok' },
+          { name: 'fail', agent: 'fail', on_fail: 'ok' },
+        ],
+      },
+    },
+    claude: {
+      ok: { verdict: 'pass' },
+      fail: [costing('fail', 0.1), costing('fail', 0.2), costing('fail', 0.3)],
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+
+  const records = usageRecords(sb, 7);
+  assert.deepEqual(
+    records.map((rec) => [rec.step, rec.iteration, rec.verdict]),
+    [
+      ['ok', 0, 'pass'],
+      ['fail', 0, 'fail'],
+      ['ok', 1, 'pass'],
+      ['fail', 1, 'fail'],
+      ['ok', 2, 'pass'],
+      ['fail', 2, 'fail'],
+    ],
+  );
+  assert.deepEqual(
+    records.filter((rec) => rec.step === 'fail').map((rec) => rec.cost_usd),
+    [0.1, 0.2, 0.3],
+  );
+});
+
+test('a step that times out writes a record with timed_out, null tokens and cost, and its duration', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        step_timeout_minutes: 0.01,
+        steps: [{ name: 'triage', agent: 'triage', needs_info: true }],
+      },
+    },
+    claude: { triage: { hang: true, stream: [REPORTED] } },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+
+  const records = usageRecords(sb, 7);
+  assert.equal(records.length, 1);
+  const [rec] = records;
+  assert.equal(rec.step, 'triage');
+  assert.equal(rec.verdict, 'fail');
+  assert.equal(rec.timed_out, true);
+  for (const field of [
+    'num_turns',
+    'input_tokens',
+    'output_tokens',
+    'cache_read_tokens',
+    'cache_creation_tokens',
+    'cost_usd',
+  ]) {
+    assert.equal(rec[field], null, `${field} must be null`);
+  }
+  assert.ok(rec.duration_ms >= 600, `duration_ms ${rec.duration_ms} must cover the timeout`);
+});

@@ -127,7 +127,8 @@ function runCommandStep(step, { worktree: wd, execDir, env }) {
   return { verdict: 'pass', log: '' };
 }
 
-// `report` receives what the harness reported about the attempt (`usage`, see usage.js).
+// `report` receives what the harness reported about the attempt (`usage`, see usage.js);
+// a timed-out attempt reports nothing, whatever it printed before being killed.
 async function runAgentStep(
   step,
   {
@@ -206,7 +207,7 @@ async function runAgentStep(
     if (raw !== null) closeSync(raw);
   }
 
-  if (report) report.usage = adapter.usage ? adapter.usage(r.stdout) : null;
+  if (report) report.usage = adapter.usage && !r.timedOut ? adapter.usage(r.stdout) : null;
 
   if (r.timedOut) {
     return {

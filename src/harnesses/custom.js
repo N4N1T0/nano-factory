@@ -4,6 +4,8 @@
 // Placeholders: {agent} (agent name) and {prompt_file} (path of context.md).
 // Each value is substituted inside double quotes: do not add quotes in the template.
 
+import { NO_USAGE } from '../usage.js';
+
 export const PROMPT_PLACEHOLDER = '{prompt_file}';
 
 export const custom = {
@@ -18,6 +20,11 @@ export const custom = {
       args: [],
       shell: true,
     };
+  },
+
+  // The output of a user command has no known format: every attempt reports nulls (§7.1).
+  usage(_stdout) {
+    return NO_USAGE;
   },
 };
 

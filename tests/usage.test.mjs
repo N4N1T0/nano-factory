@@ -538,3 +538,54 @@ test('factory usage rejects an --issue that is not a number and a --since that i
   assert.equal(sb.run(['usage', '--since', 'yesterday']).code, 1);
   assert.equal(sb.run(['usage', '--since']).code, 1);
 });
+
+const HARNESS_FIELDS = [
+  'num_turns',
+  'input_tokens',
+  'output_tokens',
+  'cache_read_tokens',
+  'cache_creation_tokens',
+  'cost_usd',
+  'permission_denials',
+];
+
+test('a passing command step appends a record with exit code 0, an empty agent and null usage', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: { ...BASE_CONFIG, pipeline: { steps: [{ name: 'build', command: ['echo ok'] }] } },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+
+  const records = usageRecords(sb, 7);
+  assert.equal(records.length, 1);
+  const [rec] = records;
+  assert.equal(rec.step, 'build');
+  assert.equal(rec.agent, '');
+  assert.equal(rec.verdict, 'pass');
+  assert.equal(rec.exit_code, 0);
+  assert.equal(rec.timed_out, false);
+  assert.equal(typeof rec.duration_ms, 'number');
+  for (const field of HARNESS_FIELDS) assert.equal(rec[field], null, `${field} must be null`);
+});
+
+test('a failing command step appends a record with its non-zero exit code', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: { ...BASE_CONFIG, pipeline: { steps: [{ name: 'build', command: ['exit 3'] }] } },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+
+  const [rec] = usageRecords(sb, 7);
+  assert.equal(rec.step, 'build');
+  assert.equal(rec.agent, '');
+  assert.equal(rec.verdict, 'fail');
+  assert.equal(rec.exit_code, 3);
+  assert.match(rec.reason, /exited with code 3/);
+  for (const field of HARNESS_FIELDS) assert.equal(rec[field], null, `${field} must be null`);
+});

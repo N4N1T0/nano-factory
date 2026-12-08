@@ -129,7 +129,7 @@ test('in a configured repo, init without --force creates only what is missing', 
   assert.equal(lee(sb, '.claude/agents/triage.md'), agentTemplate('triage'));
   assert.equal(lee(sb, '.claude/agents/research.md'), agentTemplate('research'));
   assert.equal(lee(sb, '.gitattributes'), '* text=auto eol=lf\n');
-  const commitear = r.stdout.split('Then')[0];
+  const commitear = r.stdout.split('factory init done')[1].split('Then')[0];
   assert.match(commitear, /- \.claude\/agents\/research\.md/);
   assert.match(commitear, /- \.gitattributes/);
   assert.doesNotMatch(commitear, /factory\.yaml|triage\.md/);
@@ -395,4 +395,63 @@ test('with .gitattributes on the base, a clone with core.autocrlf=true keeps the
     encoding: 'utf8',
   });
   assert.match(eol, /i\/lf\s+w\/lf\s+attr\/text=auto eol=lf\s+README\.md/);
+});
+
+function linesIn(stdout, patterns) {
+  let at = -1;
+  for (const p of patterns) {
+    const next = stdout.split('\n').findIndex((line, i) => i > at && p.test(line));
+    assert.ok(next > at, `missing or out of order: ${p}\n${stdout}`);
+    at = next;
+  }
+}
+
+test('interactive init says what each question is for and reports each step in order', (t) => {
+  const sb = sandbox(t, BASE);
+  const r = sb.run(['init'], { input: 'claude\nacme/widgets\nnpm ci\nnpm test\n' });
+  assert.equal(r.code, 0, r.stderr);
+  linesIn(r.stdout, [
+    /^The harness is the agent CLI/,
+    /^Harness \[claude\]: $/,
+    /^The repo is the GitHub repository/,
+    /^Repo \(owner\/repo\): $/,
+    /^Setup commands run in each new worktree/,
+    /^Gate commands must pass/,
+    /^init: writing factory\.yaml\.\.\.$/,
+    /^init: factory\.yaml: written$/,
+    /^init: copying agents \(5\) to \.claude\/agents\.\.\.$/,
+    /^init: agents: 5 created, 0 already present$/,
+    /^init: writing \.claude\/settings\.json\.\.\.$/,
+    /^init: \.claude\/settings\.json: created$/,
+    /^init: copying skills \(\d+ files\) to \.claude\/skills\.\.\.$/,
+    /^init: skills: \d+ created, 0 already present$/,
+    /^init: writing \.factory\/pr-template\.md, \.gitignore and \.gitattributes\.\.\.$/,
+    /^init: files: .*pr-template\.md created, \.gitignore updated, \.gitattributes created$/,
+    /^init: creating labels \(5\) on acme\/widgets\.\.\.$/,
+    /^init: {3}listing labels of acme\/widgets\.\.\.$/,
+    /^init: {3}listing labels of acme\/widgets: done in \d+\.\ds$/,
+    /^init: {3}creating label factory-ready\.\.\.$/,
+    /^init: {3}creating label factory-ready: done in \d+\.\ds$/,
+    /^init: labels: 5 created, 0 already present$/,
+    /^factory init done\. Files to commit:$/,
+  ]);
+  assert.match(r.stdout.trimEnd().split('\n').at(-1), /factory start/);
+});
+
+test('in a configured repo, the progress lines say what was already present', (t) => {
+  const sb = sandbox(t, {
+    config: { repo: 'acme/widgets' },
+    issues: {},
+    files: { '.claude/agents/triage.md': agentTemplate('triage') },
+  });
+  assert.equal(sb.run(['labels']).code, 0);
+  const r = sb.run(['init']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /The harness is/);
+  linesIn(r.stdout, [
+    /^init: factory\.yaml: already present, not rewritten$/,
+    /^init: agents: 4 created, 1 already present$/,
+    /^init: labels: 0 created, 5 already present$/,
+  ]);
+  assert.doesNotMatch(r.stdout, /creating label /);
 });

@@ -18,11 +18,21 @@ export function configuredLabels(config) {
 }
 
 // Creates the missing labels (case-insensitive comparison). Returns the status of each one.
-export function ensureLabels(config, { dry = false } = {}) {
-  const have = new Map(listLabels(config.repo).map((l) => [l.name.toLowerCase(), l]));
+// `call(what, fn)` wraps each `gh` call, so a caller can report it while it runs.
+export function ensureLabels(config, { dry = false, call = (_what, fn) => fn() } = {}) {
+  const have = new Map(
+    call(`listing labels of ${config.repo}`, () => listLabels(config.repo)).map((l) => [
+      l.name.toLowerCase(),
+      l,
+    ]),
+  );
   return Object.entries(configuredLabels(config)).map(([role, spec]) => {
     const missing = !have.has(spec.name.toLowerCase());
-    if (missing && !dry) createLabel(config.repo, spec.name, spec.color, spec.description);
+    if (missing && !dry) {
+      call(`creating label ${spec.name}`, () =>
+        createLabel(config.repo, spec.name, spec.color, spec.description),
+      );
+    }
     return { role, name: spec.name, missing };
   });
 }

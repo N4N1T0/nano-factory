@@ -164,13 +164,33 @@ function splitCommands(text) {
     .filter((c) => c.length > 0);
 }
 
-function readStdin() {
-  return new Promise((resolve) => {
-    const lines = [];
-    const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
-    rl.on('line', (line) => lines.push(line.trim()));
-    rl.on('close', () => resolve(lines));
-  });
+// Asks one question at a time on stdin: says what the answer is for, then shows the prompt.
+function stdinQuestions() {
+  const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
+  const lines = rl[Symbol.asyncIterator]();
+  return {
+    async ask(purpose, prompt) {
+      console.log(purpose);
+      process.stdout.write(`${prompt}: `);
+      const { value, done } = await lines.next();
+      if (!process.stdin.isTTY) process.stdout.write('\n');
+      return done ? undefined : value.trim();
+    },
+    close: () => rl.close(),
+  };
+}
+
+// Runs one slow call between a line that says it started and one with its elapsed time.
+function timed(say, what, fn) {
+  say(`init:   ${what}...`);
+  const start = Date.now();
+  const result = fn();
+  say(`init:   ${what}: done in ${((Date.now() - start) / 1000).toFixed(1)}s`);
+  return result;
+}
+
+function tally(created, total) {
+  return `${created} created, ${total - created} already present`;
 }
 
 export const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -206,33 +226,60 @@ async function fromAssistant(opts) {
   let template = opts.command;
 
   const missingTemplate = () => (harness ?? '') === 'custom' && template === undefined;
-  let respuestas = [];
-  if (
-    !harness ||
-    !repo ||
-    setupTexto === undefined ||
-    gatesTexto === undefined ||
-    missingTemplate()
-  ) {
-    respuestas = await readStdin();
-  }
-  let i = 0;
-  const next = (porDefecto) => {
-    const value = respuestas[i++];
+  const questions =
+    !harness || !repo || setupTexto === undefined || gatesTexto === undefined || missingTemplate()
+      ? stdinQuestions()
+      : null;
+  const next = async (purpose, prompt, porDefecto) => {
+    const value = await questions.ask(purpose, prompt);
     return value === undefined || value === '' ? porDefecto : value;
   };
 
-  if (!harness) harness = next(HARNESS_POR_DEFECTO);
-  if (!HARNESSES.includes(harness)) {
-    throw new Error(`Unknown harness: ${harness}. Must be one of: ${HARNESSES.join(', ')}.`);
+  try {
+    if (!harness) {
+      harness = await next(
+        `The harness is the agent CLI that runs each step (${HARNESSES.join(', ')}).`,
+        `Harness [${HARNESS_POR_DEFECTO}]`,
+        HARNESS_POR_DEFECTO,
+      );
+    }
+    if (!HARNESSES.includes(harness)) {
+      throw new Error(`Unknown harness: ${harness}. Must be one of: ${HARNESSES.join(', ')}.`);
+    }
+    if (!repo) {
+      repo = await next(
+        'The repo is the GitHub repository whose issues the factory processes.',
+        'Repo (owner/repo)',
+        '',
+      );
+    }
+    if (!REPO_RE.test(repo)) {
+      throw new Error(`Invalid repo: ${repo}. Must have the form owner/repo.`);
+    }
+    if (setupTexto === undefined) {
+      setupTexto = await next(
+        'Setup commands run in each new worktree before the first step, comma-separated (e.g. npm ci).',
+        'Setup commands [none]',
+        '',
+      );
+    }
+    if (gatesTexto === undefined) {
+      gatesTexto = await next(
+        'Gate commands must pass before the PR is opened, comma-separated (e.g. npm test, npm run lint).',
+        'Gate commands [none]',
+        '',
+      );
+    }
+    if (missingTemplate()) {
+      template = await next(
+        'The command template launches an agent through the shell, with {agent} and {prompt_file}.',
+        'Command template',
+        '',
+      );
+    }
+  } finally {
+    questions?.close();
   }
-  if (!repo) repo = next('');
-  if (!REPO_RE.test(repo)) {
-    throw new Error(`Invalid repo: ${repo}. Must have the form owner/repo.`);
-  }
-  if (setupTexto === undefined) setupTexto = next('');
-  if (gatesTexto === undefined) gatesTexto = next('');
-  if (missingTemplate()) template = next('');
 
   if (harness === 'custom') {
     const problem = templateProblem(template);
@@ -259,7 +306,7 @@ async function fromAssistant(opts) {
 }
 
 export async function init(cwd, opts = {}) {
-  const { force = false } = opts;
+  const { force = false, say = console.log } = opts;
   const configFile = join(cwd, CONFIG_FILE);
   const { harness, repo, labels, gatesCommands, yaml } =
     existsSync(configFile) && !force ? fromConfig(cwd, opts) : await fromAssistant(opts);
@@ -286,31 +333,56 @@ export async function init(cwd, opts = {}) {
   }
 
   // 1. factory.yaml: only if it did not exist or --force is given.
-  if (yaml) writeFileSync(configFile, yaml);
+  if (yaml) {
+    say(`init: writing ${CONFIG_FILE}...`);
+    writeFileSync(configFile, yaml);
+    say(`init: ${CONFIG_FILE}: written`);
+  } else {
+    say(`init: ${CONFIG_FILE}: already present, not rewritten`);
+  }
 
   // 2. Default agents in the harness folder (without --force they are not overwritten).
   const created = [];
   if (agentsDestination) {
-    for (const fileName of readdirSync(AGENT_TEMPLATES).filter((f) => f.endsWith('.md'))) {
+    const agentFiles = readdirSync(AGENT_TEMPLATES).filter((f) => f.endsWith('.md'));
+    say(`init: copying agents (${agentFiles.length}) to ${agentsDestination}...`);
+    for (const fileName of agentFiles) {
       const filePath = posix.join(agentsDestination, fileName);
       const content = readFileSync(join(AGENT_TEMPLATES, fileName), 'utf8');
       if (writeManaged(cwd, filePath, content, force, differing)) created.push(filePath);
     }
+    say(`init: agents: ${tally(created.length, agentFiles.length)}`);
+  } else {
+    say(`init: agents: skipped (harness ${harness} has no agents folder)`);
   }
 
   // 3. Harness permissions (Claude only: .claude/settings.json).
-  const settingsCreated =
-    !!adapter.permissions &&
-    writeManaged(cwd, adapter.permissions, claudeSettings(gatesCommands), force, differing);
+  let settingsCreated = false;
+  if (adapter.permissions) {
+    say(`init: writing ${adapter.permissions}...`);
+    settingsCreated = writeManaged(
+      cwd,
+      adapter.permissions,
+      claudeSettings(gatesCommands),
+      force,
+      differing,
+    );
+    say(`init: ${adapter.permissions}: ${settingsCreated ? 'created' : 'already present'}`);
+  }
 
   // 4. Default skills in the harness skills folder (without --force they are not overwritten).
   const skills = [];
   if (adapter.dirs?.skills) {
-    for (const rel of archivosDe(SKILL_TEMPLATES)) {
+    const skillFiles = archivosDe(SKILL_TEMPLATES);
+    say(`init: copying skills (${skillFiles.length} files) to ${adapter.dirs.skills}...`);
+    for (const rel of skillFiles) {
       const filePath = posix.join(adapter.dirs.skills, rel);
       const content = readFileSync(join(SKILL_TEMPLATES, rel), 'utf8');
       if (writeManaged(cwd, filePath, content, force, differing)) skills.push(filePath);
     }
+    say(`init: skills: ${tally(skills.length, skillFiles.length)}`);
+  } else {
+    say(`init: skills: skipped (harness ${harness} has no skills)`);
   }
 
   // 4b. Skills (optional): each entry of the given folder goes to the harness skills folder.
@@ -318,7 +390,10 @@ export async function init(cwd, opts = {}) {
     const source = resolve(cwd, opts.skillsDir);
     const destination = join(cwd, adapter.dirs.skills);
     mkdirSync(destination, { recursive: true });
-    for (const entry of readdirSync(source)) {
+    const entries = readdirSync(source);
+    const before = skills.length;
+    say(`init: copying ${opts.skillsDir} (${entries.length}) to ${adapter.dirs.skills}...`);
+    for (const entry of entries) {
       const filePath = posix.join(adapter.dirs.skills, entry);
       if (existsSync(join(cwd, filePath)) && !force) {
         skipped.push(filePath);
@@ -327,8 +402,10 @@ export async function init(cwd, opts = {}) {
       cpSync(join(source, entry), join(cwd, filePath), { recursive: true, force: true });
       skills.push(filePath);
     }
+    say(`init: ${opts.skillsDir}: ${tally(skills.length - before, entries.length)}`);
   }
 
+  say(`init: writing ${PR_TEMPLATE_DEST}, .gitignore and ${GITATTRIBUTES_DEST}...`);
   // 5. PR template.
   const templateCreated = writeManaged(
     cwd,
@@ -350,16 +427,21 @@ export async function init(cwd, opts = {}) {
     differing,
     hasEolRule,
   );
+  say(
+    `init: files: ${PR_TEMPLATE_DEST} ${templateCreated ? 'created' : 'already present'}, .gitignore ${gitignoreModified ? 'updated' : 'already present'}, ${GITATTRIBUTES_DEST} ${gitattributesCreated ? 'created' : 'already present'}`,
+  );
 
   // 7. Labels missing on GitHub. If they cannot be created, a warning is given without undoing what was written.
   let labelsCreated = [];
   let labelsError = null;
+  say(`init: creating labels (${Object.keys(labels).length}) on ${repo}...`);
   try {
-    labelsCreated = ensureLabels({ repo, labels })
-      .filter((l) => l.missing)
-      .map((l) => l.name);
+    const status = ensureLabels({ repo, labels }, { call: (what, fn) => timed(say, what, fn) });
+    labelsCreated = status.filter((l) => l.missing).map((l) => l.name);
+    say(`init: labels: ${tally(labelsCreated.length, status.length)}`);
   } catch (err) {
     labelsError = err.message;
+    say('init: labels: failed');
   }
 
   return {

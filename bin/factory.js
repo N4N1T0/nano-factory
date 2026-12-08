@@ -209,13 +209,14 @@ async function main(argv) {
       return 1;
     }
     try {
-      const workdir = resolve(cwd, loadConfig(cwd).workdir);
+      const config = loadConfig(cwd);
+      const workdir = resolve(cwd, config.workdir);
       const records = readUsage(workdir).filter(
         (r) =>
           (issue === undefined || Number(r.issue) === Number(issue)) &&
           (since === undefined || Date.parse(r.at) >= Date.parse(since)),
       );
-      const summary = summarise(records);
+      const summary = summarise(records, config.pipeline.max_iterations);
       console.log(flags.has('json') ? JSON.stringify(summary, null, 2) : formatUsage(summary));
       return 0;
     } catch (err) {

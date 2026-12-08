@@ -205,6 +205,9 @@ test('factory usage prints totals by agent, by step and overall across execution
     '6000',
     '60',
     '$0.1500',
+    '0',
+    '0',
+    'not available',
   ]);
   assert.deepEqual(row(r.stdout, 'agent', 'review'), [
     '1',
@@ -214,6 +217,9 @@ test('factory usage prints totals by agent, by step and overall across execution
     '700',
     '0',
     '$0.0123',
+    '0',
+    '0',
+    'not available',
   ]);
   assert.deepEqual(row(r.stdout, 'step', 'implement'), [
     '2',
@@ -223,6 +229,9 @@ test('factory usage prints totals by agent, by step and overall across execution
     '6000',
     '60',
     '$0.1500',
+    '0',
+    '0',
+    'not available',
   ]);
   assert.deepEqual(row(r.stdout, 'total', 'all'), [
     '4',
@@ -232,6 +241,9 @@ test('factory usage prints totals by agent, by step and overall across execution
     '6700',
     '60',
     '$0.1623',
+    '1',
+    '0',
+    'not available',
   ]);
   assert.match(r.stdout, /estimated cost/);
   assert.match(r.stdout, /Cost is an estimate/);
@@ -247,8 +259,67 @@ test('factory usage shows unreported values as "not available", never 0', (t) =>
 
   assert.equal(r.code, 0, r.stderr);
   const NA = 'not available';
-  assert.deepEqual(row(r.stdout, 'step', 'test'), ['1', '2.0s', NA, NA, NA, NA, NA]);
-  assert.deepEqual(row(r.stdout, 'agent', '(command)'), ['1', '2.0s', NA, NA, NA, NA, NA]);
+  assert.deepEqual(row(r.stdout, 'step', 'test'), ['1', '2.0s', NA, NA, NA, NA, NA, '0', '0', NA]);
+  assert.deepEqual(row(r.stdout, 'agent', '(command)'), [
+    '1',
+    '2.0s',
+    NA,
+    NA,
+    NA,
+    NA,
+    NA,
+    '0',
+    '0',
+    NA,
+  ]);
+});
+
+test('factory usage counts loop-backs, timeouts and permission denials per step and lists issues that reached max_iterations', (t) => {
+  const sb = sandbox(t, { config: { ...BASE_CONFIG, pipeline: { max_iterations: 2 } } });
+  const at = (issue, execution) => (fields) => rec({ issue, execution, ...fields });
+  const a = at(7, '2026-12-01-10-00-00');
+  const b = at(8, '2026-12-02-10-00-00');
+  const c = at(9, '2026-12-03-10-00-00');
+  seedUsage(sb, {
+    '7/2026-12-01-10-00-00': [
+      a({ step: 'implement', agent: 'implement', iteration: 0, permission_denials: 2 }),
+      a({ step: 'review', agent: 'review', iteration: 0, verdict: 'fail', permission_denials: 0 }),
+      a({ step: 'implement', agent: 'implement', iteration: 1, permission_denials: 1 }),
+      a({ step: 'review', agent: 'review', iteration: 1, verdict: 'fail', timed_out: true }),
+      a({ step: 'implement', agent: 'implement', iteration: 2 }),
+      a({ step: 'review', agent: 'review', iteration: 2, verdict: 'fail' }),
+    ],
+    '8/2026-12-02-10-00-00': [
+      b({ step: 'implement', agent: 'implement', iteration: 0, verdict: 'fail', timed_out: true }),
+    ],
+    '9/2026-12-03-10-00-00': [
+      c({ step: 'implement', agent: 'implement', iteration: 0 }),
+      c({ step: 'review', agent: 'review', iteration: 0, verdict: 'fail' }),
+      c({ step: 'implement', agent: 'implement', iteration: 1 }),
+      c({ step: 'review', agent: 'review', iteration: 1 }),
+    ],
+  });
+
+  const r = sb.run(['usage']);
+
+  assert.equal(r.code, 0, r.stderr);
+  const signals = (name) => row(r.stdout, 'step', name).slice(-3);
+  assert.deepEqual(signals('implement'), ['0', '1', '3']);
+  assert.deepEqual(signals('review'), ['3', '1', '0']);
+  assert.deepEqual(row(r.stdout, 'total', 'all').slice(-3), ['3', '2', '3']);
+  assert.match(r.stdout, /Reached max_iterations \(2\): #7$/m);
+});
+
+test('factory usage says when no issue reached max_iterations', (t) => {
+  const sb = sandbox(t, { config: BASE_CONFIG });
+  seedUsage(sb, {
+    '7/2026-12-01-10-00-00': [rec({ issue: 7, step: 'test', agent: '', duration_ms: 2000 })],
+  });
+
+  const r = sb.run(['usage']);
+
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /Reached max_iterations \(3\): none/);
 });
 
 test('factory usage with no records says so', (t) => {
@@ -413,7 +484,9 @@ test('factory usage --json prints the same totals as the text output', (t) => {
 
   assert.equal(r.code, 0, r.stderr);
   const json = JSON.parse(r.stdout);
-  assert.deepEqual(json.total, {
+  // loop_backs, timeouts and permission_denials are checked by the #96 tests.
+  const { loop_backs, timeouts, permission_denials, ...totals } = json.total;
+  assert.deepEqual(totals, {
     attempts: 3,
     duration_ms: 7000,
     input_tokens: null,
@@ -431,6 +504,9 @@ test('factory usage --json prints the same totals as the text output', (t) => {
     'not available',
     'not available',
     '$0.7000',
+    '0',
+    '0',
+    'not available',
   ]);
   for (const a of json.byAgent) {
     const [attempts, duration] = row(text.stdout, 'agent', a.name);

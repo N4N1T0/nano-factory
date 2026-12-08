@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, readFileSync, symlinkSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { sandbox } from './helpers/sandbox.mjs';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 const VERSION = JSON.parse(
   readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
@@ -61,4 +66,33 @@ test('update rejects unknown arguments', (t) => {
   const r = sandbox(t, { config: null }).run(['update', '--yolo']);
   assert.equal(r.code, 1);
   assert.match(r.stderr, /Invalid arguments: --yolo/);
+});
+
+test('update from a global install installs into the prefix factory runs from', (t) => {
+  const s = sandbox(t, { config: null });
+  const prefix = join(s.dir, 'prefix');
+  const modules =
+    process.platform === 'win32'
+      ? join(prefix, 'node_modules')
+      : join(prefix, 'lib', 'node_modules');
+  const pkg = join(modules, 'nano-factory');
+  mkdirSync(pkg, { recursive: true });
+  for (const entry of ['package.json', 'bin', 'src', 'templates'])
+    cpSync(join(ROOT, entry), join(pkg, entry), { recursive: true });
+  symlinkSync(join(ROOT, 'node_modules', 'yaml'), join(modules, 'yaml'), 'junction');
+  s.env.FAKE_NPM_LATEST = '99.0.0';
+
+  const r = spawnSync(process.execPath, [join(pkg, 'bin', 'factory.js'), 'update'], {
+    cwd: s.repo,
+    env: s.env,
+    encoding: 'utf8',
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(s.npmCalls().at(-1), [
+    'install',
+    '-g',
+    '--prefix',
+    prefix,
+    'nano-factory@latest',
+  ]);
 });

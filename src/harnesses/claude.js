@@ -42,6 +42,35 @@ export const claude = {
     };
   },
 
+  // Usage of an attempt, read from the last `result` event of its stdout (§7.1). Returns null
+  // when there is no such event (timeout, crash). The formatter ignores it: this reads the raw line.
+  usage(stdout) {
+    const lines = stdout.split(/\r?\n/);
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (!lines[i].startsWith('{')) continue;
+      let event;
+      try {
+        event = JSON.parse(lines[i]);
+      } catch {
+        continue;
+      }
+      if (event?.type !== 'result') continue;
+      const u = event.usage ?? {};
+      return {
+        num_turns: event.num_turns ?? null,
+        input_tokens: u.input_tokens ?? null,
+        output_tokens: u.output_tokens ?? null,
+        cache_read_tokens: u.cache_read_input_tokens ?? null,
+        cache_creation_tokens: u.cache_creation_input_tokens ?? null,
+        cost_usd: event.total_cost_usd ?? null,
+        permission_denials: Array.isArray(event.permission_denials)
+          ? event.permission_denials.length
+          : null,
+      };
+    }
+    return null;
+  },
+
   // Turns a line of claude output into readable text, or returns null to hide it.
   // Allow-list: every event not listed (init, hook_*, rate_limit_event, thinking,
   // tool_use…) is hidden. The agent's final text comes out as `assistant`; the success

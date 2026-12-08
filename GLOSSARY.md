@@ -57,3 +57,8 @@ _Avoid_: allow list, whitelist.
 
 **PR under review**: the state of an issue whose PR is open and waiting for a human (label `factory-review`).
 _Avoid_: review, on its own.
+
+## Usage
+
+**Usage record**: the line that records one attempt of a step: its verdict, duration and, when the harness reports them, tokens and cost. Every attempt gets one, so a loop-back adds one.
+_Avoid_: log, stream.

@@ -13,13 +13,14 @@ import {
   writeFileSync,
   writeSync,
 } from 'node:fs';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { applyScope, readArtifactOrLog, readVerdict, writeContext } from './artifacts.js';
 import { binCommand } from './bin.js';
 import { createWorktree, git, removeWorktree, snapshotTree } from './git.js';
 import { harness } from './harnesses/index.js';
 import { branchFor, prContext, resolveReviewers } from './pr.js';
 import { spawnStream } from './stream.js';
+import { appendUsage, NO_USAGE } from './usage.js';
 
 export class PipelineError extends Error {
   constructor(message, { log, keepWorktree = true } = {}) {
@@ -46,6 +47,15 @@ function openStreamDump(execDir, stepName) {
     return openSync(joinPath(execDir, 'stream', `${stepName}.jsonl`), 'w');
   } catch {
     return null;
+  }
+}
+
+// Usage is for the operator: if it cannot be written, the step carries on without it.
+function recordUsage(execDir, record, prefix) {
+  try {
+    appendUsage(execDir, record);
+  } catch (err) {
+    process.stdout.write(`${prefix} usage not recorded: ${err.message}\n`);
   }
 }
 
@@ -117,9 +127,10 @@ function runCommandStep(step, { worktree: wd, execDir, env }) {
   return { verdict: 'pass', log: '' };
 }
 
+// `report` receives what the harness reported about the attempt (`usage`, see usage.js).
 async function runAgentStep(
   step,
-  { worktree: wd, execDir, env, harnessName, harnessCommand, number, baselineTree, verbose },
+  { worktree: wd, execDir, env, harnessName, harnessCommand, number, baselineTree, verbose, report },
 ) {
   const adapter = harness(harnessName);
   if (!adapter?.command) {
@@ -184,6 +195,8 @@ async function runAgentStep(
   } finally {
     if (raw !== null) closeSync(raw);
   }
+
+  if (report) report.usage = adapter.usage ? adapter.usage(r.stdout) : null;
 
   if (r.timedOut) {
     return {
@@ -288,6 +301,8 @@ export async function processIssue(config, issue, { force } = {}) {
 
     const prefix = `#${number} [${step.name}]`;
     process.stdout.write(`${prefix} start\n`);
+    const started = Date.now();
+    const report = {};
     let result;
     if (step.type === 'command') {
       result = runCommandStep(step, { worktree: wtd, execDir, env });
@@ -301,7 +316,27 @@ export async function processIssue(config, issue, { force } = {}) {
         number,
         baselineTree,
         verbose: config.output.verbose,
+        report,
       });
+      recordUsage(
+        execDir,
+        {
+          issue: number,
+          execution: basename(execDir),
+          step: step.name,
+          iteration: loopBacks,
+          harness: config.harness ?? 'claude',
+          agent: step.agent ?? '',
+          verdict: result.verdict,
+          reason: result.reason ?? null,
+          duration_ms: Date.now() - started,
+          exit_code: null,
+          ...(report.usage ?? NO_USAGE),
+          timed_out: result.timedOut === true,
+          at: new Date().toISOString(),
+        },
+        prefix,
+      );
     }
     const reason = oneLine(result.reason ?? result.log ?? '');
     process.stdout.write(`${prefix} ${result.verdict}${reason ? `: ${reason}` : ''}\n`);

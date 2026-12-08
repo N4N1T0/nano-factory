@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { AGENT_FILES, BASE_CONFIG, GITATTRIBUTES, sandbox, TEMPLATE } from './helpers/sandbox.mjs';
@@ -118,4 +118,144 @@ test('the user-visible output of an agent step does not show usage', (t) => {
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /#7 \[triage\] {3}Looks clear\./);
   assert.doesNotMatch(r.stdout, /usage|0\.0123|cost/i);
+});
+
+// Records as two executions left them: one per line in each execution's usage.jsonl.
+function seedUsage(sb, executions) {
+  for (const [path, records] of Object.entries(executions)) {
+    const dir = join(sb.repo, '.factory/work/executions', path);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'usage.jsonl'), records.map((r) => `${JSON.stringify(r)}\n`).join(''));
+  }
+}
+
+const rec = (fields) => ({
+  harness: 'claude',
+  verdict: 'pass',
+  num_turns: null,
+  input_tokens: null,
+  output_tokens: null,
+  cache_read_tokens: null,
+  cache_creation_tokens: null,
+  cost_usd: null,
+  permission_denials: null,
+  timed_out: false,
+  ...fields,
+});
+
+// Cells of the row whose first cell is `name`, in the section that starts with header `title`.
+function row(stdout, title, name) {
+  const lines = stdout.split('\n');
+  const start = lines.findIndex((l) => l.startsWith(`${title} `));
+  assert.notEqual(start, -1, `no ${title} section in:\n${stdout}`);
+  const line = lines.slice(start + 1).find((l) => l.startsWith(`${name} `));
+  assert.ok(line, `no ${name} row under ${title} in:\n${stdout}`);
+  return line.slice(name.length).trim().split(/ {2,}/);
+}
+
+test('factory usage prints totals by agent, by step and overall across executions', (t) => {
+  const sb = sandbox(t, { config: BASE_CONFIG });
+  seedUsage(sb, {
+    '7/2026-12-01-10-00-00': [
+      rec({
+        step: 'implement',
+        agent: 'implement',
+        duration_ms: 10000,
+        input_tokens: 100,
+        output_tokens: 1000,
+        cache_read_tokens: 5000,
+        cache_creation_tokens: 50,
+        cost_usd: 0.1,
+      }),
+      rec({ step: 'test', agent: '', verdict: 'fail', duration_ms: 2000, exit_code: 1 }),
+      rec({
+        step: 'implement',
+        agent: 'implement',
+        iteration: 1,
+        duration_ms: 5000,
+        input_tokens: 20,
+        output_tokens: 300,
+        cache_read_tokens: 1000,
+        cache_creation_tokens: 10,
+        cost_usd: 0.05,
+      }),
+    ],
+    '8/2026-12-02-10-00-00': [
+      rec({
+        step: 'review',
+        agent: 'review',
+        duration_ms: 3000,
+        input_tokens: 7,
+        output_tokens: 70,
+        cache_read_tokens: 700,
+        cache_creation_tokens: 0,
+        cost_usd: 0.0123,
+      }),
+    ],
+  });
+
+  const r = sb.run(['usage']);
+
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(row(r.stdout, 'agent', 'implement'), [
+    '2',
+    '15.0s',
+    '120',
+    '1300',
+    '6000',
+    '60',
+    '$0.1500',
+  ]);
+  assert.deepEqual(row(r.stdout, 'agent', 'review'), [
+    '1',
+    '3.0s',
+    '7',
+    '70',
+    '700',
+    '0',
+    '$0.0123',
+  ]);
+  assert.deepEqual(row(r.stdout, 'step', 'implement'), [
+    '2',
+    '15.0s',
+    '120',
+    '1300',
+    '6000',
+    '60',
+    '$0.1500',
+  ]);
+  assert.deepEqual(row(r.stdout, 'total', 'all'), [
+    '4',
+    '20.0s',
+    '127',
+    '1370',
+    '6700',
+    '60',
+    '$0.1623',
+  ]);
+  assert.match(r.stdout, /estimated cost/);
+  assert.match(r.stdout, /Cost is an estimate/);
+});
+
+test('factory usage shows unreported values as "not available", never 0', (t) => {
+  const sb = sandbox(t, { config: BASE_CONFIG });
+  seedUsage(sb, {
+    '7/2026-12-01-10-00-00': [rec({ step: 'test', agent: '', duration_ms: 2000, exit_code: 0 })],
+  });
+
+  const r = sb.run(['usage']);
+
+  assert.equal(r.code, 0, r.stderr);
+  const NA = 'not available';
+  assert.deepEqual(row(r.stdout, 'step', 'test'), ['1', '2.0s', NA, NA, NA, NA, NA]);
+  assert.deepEqual(row(r.stdout, 'agent', '(command)'), ['1', '2.0s', NA, NA, NA, NA, NA]);
+});
+
+test('factory usage with no records says so', (t) => {
+  const sb = sandbox(t, { config: BASE_CONFIG });
+
+  const r = sb.run(['usage']);
+
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /No usage records\./);
 });

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // nano-factory CLI.
 
+import { resolve } from 'node:path';
 import { runCleanup } from '../src/cleanup.js';
 import { loadConfig } from '../src/config.js';
 import { listDaemons, runDaemon, startDaemon, stopDaemon } from '../src/daemon.js';
@@ -9,6 +10,7 @@ import { init } from '../src/init.js';
 import { labelsCommand } from '../src/labels.js';
 import { runManual } from '../src/run.js';
 import { update, version } from '../src/update.js';
+import { formatUsage, readUsage, summarise } from '../src/usage.js';
 
 const USAGE = `Usage:
   factory init [--harness claude|codex|custom] [--repo owner/repo] [--setup CMD,...] [--gates CMD,...] [--command TEMPLATE] [--agents DIR] [--skills DIR] [--force]
@@ -18,6 +20,7 @@ const USAGE = `Usage:
   factory <number> --dry-run
   factory labels [--dry-run]
   factory cleanup [--dry-run]
+  factory usage
   factory update [--dry-run]
   factory --version | -v
   factory help`;
@@ -173,6 +176,23 @@ async function main(argv) {
     try {
       // Manual: works even if `cleanup.enabled` is false; uses the sub-options from factory.yaml.
       runCleanup(loadConfig(cwd), { cwd, dryRun: flags.has('dry-run') });
+      return 0;
+    } catch (err) {
+      console.error(process.env.FACTORY_DEBUG ? err.stack : err.message);
+      return 1;
+    }
+  }
+
+  if (command === 'usage') {
+    if (flags.size || rest.length) {
+      console.error(
+        `Invalid arguments: ${[...rest, ...[...flags].map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
+      );
+      return 1;
+    }
+    try {
+      const workdir = resolve(cwd, loadConfig(cwd).workdir);
+      console.log(formatUsage(summarise(readUsage(workdir))));
       return 0;
     } catch (err) {
       console.error(process.env.FACTORY_DEBUG ? err.stack : err.message);

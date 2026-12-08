@@ -6,11 +6,13 @@ import { join } from 'node:path';
 import { preflight, printChecks } from './doctor.js';
 import { getIssue } from './github.js';
 import { branchFor, prContext } from './pr.js';
+import { separatorLine } from './run.js';
 
 export function dryRun(config, number, { cwd, out = console.log } = {}) {
   const issue = getIssue(config.repo, number);
   const { pipeline } = config;
 
+  if (config.output.separator) out(separatorLine(issue));
   out(`Dry-run of issue #${issue.number}: ${issue.title}`);
   out(`  ${issue.url ?? ''}`.trimEnd());
   out('');

@@ -65,6 +65,16 @@ const INVALID = [
     steps({ name: 'a', agent: 'a', artifact: 'x' }),
     /unknown key `pipeline.steps\[0\].artifact`/,
   ],
+  [
+    'output.verbose: off is a string in YAML 1.2',
+    { ...BASE_CONFIG, output: { verbose: 'off' } },
+    /`output.verbose` must be true or false/,
+  ],
+  [
+    'unknown key in output',
+    { ...BASE_CONFIG, output: { colour: true } },
+    /unknown key `output.colour`/,
+  ],
   ['no repo', { base: 'main' }, /`repo` is required/],
   ['unknown harness', { ...BASE_CONFIG, harness: 'cursor' }, /`harness` must be one of/],
   [

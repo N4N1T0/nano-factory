@@ -46,6 +46,8 @@ const CLEANUP_DEFAULTS = {
   interval_minutes: 60,
 };
 
+const OUTPUT_DEFAULTS = { verbose: true, separator: false };
+
 const TOP_KEYS = [
   'repo',
   'base',
@@ -57,6 +59,7 @@ const TOP_KEYS = [
   'pipeline',
   'pr',
   'cleanup',
+  'output',
 ];
 const PIPELINE_KEYS = ['max_iterations', 'step_timeout_minutes', 'setup', 'steps'];
 const STEP_KEYS = [
@@ -132,6 +135,7 @@ export function normalizeConfig(raw) {
   const pipeline = normalizePipeline(raw.pipeline, problems);
   const pr = normalizePr(raw.pr, problems);
   const cleanup = normalizeCleanup(raw.cleanup, problems);
+  const output = normalizeOutput(raw.output, problems);
 
   if (problems.length) throw new ConfigError(problems);
   return {
@@ -145,6 +149,7 @@ export function normalizeConfig(raw) {
     pipeline,
     pr,
     cleanup,
+    output,
   };
 }
 
@@ -219,6 +224,22 @@ function normalizeCleanup(raw, problems) {
     problems,
     { integer: true, path: 'cleanup.' },
   );
+  return out;
+}
+
+function normalizeOutput(raw, problems) {
+  if (raw === undefined) return { ...OUTPUT_DEFAULTS };
+  if (!isObject(raw)) {
+    problems.push('`output` must be a map');
+    return { ...OUTPUT_DEFAULTS };
+  }
+  unknownKeys(raw, Object.keys(OUTPUT_DEFAULTS), 'output.', problems);
+  const out = { ...OUTPUT_DEFAULTS };
+  for (const key of Object.keys(OUTPUT_DEFAULTS)) {
+    if (raw[key] === undefined) continue;
+    if (typeof raw[key] !== 'boolean') problems.push(`\`output.${key}\` must be true or false`);
+    else out[key] = raw[key];
+  }
   return out;
 }
 

@@ -645,6 +645,63 @@ test('A1: the log of a three-step run with noise is short and has no raw JSON', 
   ]);
 });
 
+test('output.verbose: false hides the agent text but keeps start, verdict and failures', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      output: { verbose: false },
+      pipeline: {
+        steps: [
+          { name: 'triage', agent: 'triage' },
+          { name: 'implement', agent: 'implement' },
+        ],
+      },
+    },
+    claude: {
+      triage: { verdict: 'pass', text: 'The issue is clear.' },
+      implement: {
+        verdict: 'fail',
+        text: 'Trying.',
+        stream: [{ type: 'system', subtype: 'permission_denied', message: 'Bash(rm)' }],
+        extra: { reason: 'blocked' },
+      },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  const stepLines = r.stdout.split('\n').filter((l) => l.startsWith('#7 ['));
+  assert.deepEqual(stepLines, [
+    '#7 [triage] start',
+    '#7 [triage] pass',
+    '#7 [implement] start',
+    '#7 [implement]   [permission denied] Bash(rm)',
+    '#7 [implement] fail: blocked',
+  ]);
+});
+
+test('output.separator: true marks the start of each issue in the log', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'Fix login', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      output: { separator: true },
+      pipeline: { steps: [{ name: 'triage', agent: 'triage' }] },
+    },
+    claude: { triage: { verdict: 'pass' } },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  const lines = r.stdout.split('\n');
+  const sep = lines.findIndex((l) => l.startsWith('── #7 Fix login ─'));
+  assert.ok(sep !== -1, r.stdout);
+  assert.ok(sep < lines.indexOf('#7 [triage] start'));
+});
+
 test('the reason from <step>.json reaches the comment on the failed issue', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },

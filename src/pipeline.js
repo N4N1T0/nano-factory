@@ -119,7 +119,7 @@ function runCommandStep(step, { worktree: wd, execDir, env }) {
 
 async function runAgentStep(
   step,
-  { worktree: wd, execDir, env, harnessName, harnessCommand, number, baselineTree },
+  { worktree: wd, execDir, env, harnessName, harnessCommand, number, baselineTree, verbose },
 ) {
   const adapter = harness(harnessName);
   if (!adapter?.command) {
@@ -172,7 +172,11 @@ async function runAgentStep(
             raw = null;
           }
         }
-        const formatted = adapter.formatLine ? adapter.formatLine(line) : line;
+        const formatted = adapter.formatLine
+          ? adapter.formatLine(line, { verbose })
+          : verbose
+            ? line
+            : null;
         if (formatted === null) return; // the formatter hides the line
         process.stdout.write(`${prefix} ${formatted}\n`);
       },
@@ -296,6 +300,7 @@ export async function processIssue(config, issue, { force } = {}) {
         harnessCommand: config.harness_command,
         number,
         baselineTree,
+        verbose: config.output.verbose,
       });
     }
     const reason = oneLine(result.reason ?? result.log ?? '');

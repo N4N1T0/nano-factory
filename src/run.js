@@ -65,9 +65,15 @@ export async function runManual(config, number, { force = false } = {}) {
   return executeIssue(config, issue, { force });
 }
 
+// Line that marks the start of an issue in the execution log (`output.separator`).
+export function separatorLine(issue) {
+  return `── #${issue.number} ${issue.title ?? ''} `.padEnd(72, '─');
+}
+
 // Cycle of an issue: lock, claim, rejection if there is an open PR without force, pipeline and publication or finalization.
 export async function executeIssue(config, issue, { force = false } = {}) {
   const number = issue.number;
+  if (config.output.separator) process.stdout.write(`${separatorLine(issue)}\n`);
   acquireLock(config.workdir, number);
 
   try {

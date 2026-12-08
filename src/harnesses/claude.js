@@ -48,12 +48,12 @@ export const claude = {
   // `result` repeats that text, so it is not shown (A7).
   // A line that is not JSON is shown as is, unless it starts with `{`: it is a fragment
   // of split JSON, not agent text. See docs/handoff-diseno.md §7.
-  formatLine(line) {
+  formatLine(line, { verbose = true } = {}) {
     let event;
     try {
       event = JSON.parse(line);
     } catch {
-      return line.trimStart().startsWith('{') ? null : line;
+      return line.trimStart().startsWith('{') || !verbose ? null : line;
     }
     if (!event || typeof event !== 'object') return line;
     if (event.type === 'assistant') {
@@ -61,7 +61,7 @@ export const claude = {
         .filter((c) => c.type === 'text')
         .map((c) => c.text)
         .join('');
-      return text ? `  ${text}` : null;
+      return text && verbose ? `  ${text}` : null;
     }
     if (event.type === 'result') {
       if (event.subtype === 'success' && !event.is_error) return null;

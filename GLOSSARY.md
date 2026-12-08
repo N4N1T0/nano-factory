@@ -37,6 +37,9 @@ _Avoid_: run.
 
 **Artifact**: a file a step produces inside the execution directory.
 
+**Execution log**: what the factory prints while an execution runs, to the terminal or to the daemon log. Distinct from artifacts, which keep the full agent stream.
+_Avoid_: run output, run log.
+
 **Retry**: a new execution on an issue that already had one, starting from scratch.
 
 **Clean-up**: removing the worktree and branches of an execution whose PR has merged. Only merged PRs qualify.

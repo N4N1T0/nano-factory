@@ -28,6 +28,20 @@ test('dry-run shows the issue, the pipeline, the template, the mentions and the 
   assert.equal(sb.git('worktree', 'list').trim().split('\n').length, 1);
 });
 
+test('dry-run opens with the separator only when output.separator is on', (t) => {
+  const off = sandbox(t, { issues: ISSUE, files: CLEAN_FILES });
+  assert.doesNotMatch(off.run(['7', '--dry-run']).stdout, /── #7/);
+
+  const on = sandbox(t, {
+    issues: ISSUE,
+    files: CLEAN_FILES,
+    config: { ...BASE_CONFIG, output: { separator: true } },
+  });
+  const r = on.run(['7', '--dry-run']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /^── #7 Add export button ─+\nDry-run of issue #7/);
+});
+
 test('dry-run shows setup, timeouts and custom steps', (t) => {
   const sb = sandbox(t, {
     issues: ISSUE,

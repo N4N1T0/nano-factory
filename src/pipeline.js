@@ -130,7 +130,17 @@ function runCommandStep(step, { worktree: wd, execDir, env }) {
 // `report` receives what the harness reported about the attempt (`usage`, see usage.js).
 async function runAgentStep(
   step,
-  { worktree: wd, execDir, env, harnessName, harnessCommand, number, baselineTree, verbose, report },
+  {
+    worktree: wd,
+    execDir,
+    env,
+    harnessName,
+    harnessCommand,
+    number,
+    baselineTree,
+    verbose,
+    report,
+  },
 ) {
   const adapter = harness(harnessName);
   if (!adapter?.command) {

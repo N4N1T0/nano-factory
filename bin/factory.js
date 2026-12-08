@@ -20,7 +20,7 @@ const USAGE = `Usage:
   factory <number> --dry-run
   factory labels [--dry-run]
   factory cleanup [--dry-run]
-  factory usage
+  factory usage [--issue <N>] [--since <date>] [--json]
   factory update [--dry-run]
   factory --version | -v
   factory help`;
@@ -184,15 +184,39 @@ async function main(argv) {
   }
 
   if (command === 'usage') {
-    if (flags.size || rest.length) {
+    const unknown = [...flags].filter((f) => !['issue', 'since', 'json'].includes(f));
+    if (unknown.length || rest.length) {
       console.error(
-        `Invalid arguments: ${[...rest, ...[...flags].map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
+        `Invalid arguments: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
       );
+      return 1;
+    }
+    const issue = flagValues.get('issue');
+    if (flags.has('issue') && !/^\d+$/.test(issue ?? '')) {
+      console.error(`--issue needs an issue number.\n\n${USAGE}`);
+      return 1;
+    }
+    const since = flagValues.get('since');
+    if (
+      flags.has('since') &&
+      !(/^\d{4}-\d{2}-\d{2}/.test(since ?? '') && !Number.isNaN(Date.parse(since)))
+    ) {
+      console.error(`--since needs an ISO date (YYYY-MM-DD).\n\n${USAGE}`);
+      return 1;
+    }
+    if (flags.has('json') && flagValues.has('json')) {
+      console.error(`Invalid arguments: ${flagValues.get('json')}\n\n${USAGE}`);
       return 1;
     }
     try {
       const workdir = resolve(cwd, loadConfig(cwd).workdir);
-      console.log(formatUsage(summarise(readUsage(workdir))));
+      const records = readUsage(workdir).filter(
+        (r) =>
+          (issue === undefined || Number(r.issue) === Number(issue)) &&
+          (since === undefined || Date.parse(r.at) >= Date.parse(since)),
+      );
+      const summary = summarise(records);
+      console.log(flags.has('json') ? JSON.stringify(summary, null, 2) : formatUsage(summary));
       return 0;
     } catch (err) {
       console.error(process.env.FACTORY_DEBUG ? err.stack : err.message);

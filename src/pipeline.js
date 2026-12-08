@@ -112,7 +112,7 @@ function runCommandStep(step, { worktree: wd, execDir, env }) {
       writeFileSync(joinPath(execDir, `${step.name}.log`), `${log}\n`);
       const shown = command.split('\n')[0];
       const reason = r.timedOut ? `"${shown}" timed out` : `"${shown}" exited with code ${r.code}`;
-      return { verdict: 'fail', log, reason, timedOut: r.timedOut };
+      return { verdict: 'fail', log, reason, timedOut: r.timedOut, exitCode: r.code };
     }
   }
   // If the step passes, any previous .log of the same step is deleted.
@@ -124,7 +124,7 @@ function runCommandStep(step, { worktree: wd, execDir, env }) {
       // mejor esfuerzo
     }
   }
-  return { verdict: 'pass', log: '' };
+  return { verdict: 'pass', log: '', exitCode: 0 };
 }
 
 // `report` receives what the harness reported about the attempt (`usage`, see usage.js);
@@ -329,26 +329,26 @@ export async function processIssue(config, issue, { force } = {}) {
         verbose: config.output.verbose,
         report,
       });
-      recordUsage(
-        execDir,
-        {
-          issue: number,
-          execution: basename(execDir),
-          step: step.name,
-          iteration: loopBacks,
-          harness: config.harness ?? 'claude',
-          agent: step.agent ?? '',
-          verdict: result.verdict,
-          reason: result.reason ?? null,
-          duration_ms: Date.now() - started,
-          exit_code: null,
-          ...(report.usage ?? NO_USAGE),
-          timed_out: result.timedOut === true,
-          at: new Date().toISOString(),
-        },
-        prefix,
-      );
     }
+    recordUsage(
+      execDir,
+      {
+        issue: number,
+        execution: basename(execDir),
+        step: step.name,
+        iteration: loopBacks,
+        harness: config.harness ?? 'claude',
+        agent: step.agent ?? '',
+        verdict: result.verdict,
+        reason: result.reason ?? null,
+        duration_ms: Date.now() - started,
+        exit_code: result.exitCode ?? null,
+        ...(report.usage ?? NO_USAGE),
+        timed_out: result.timedOut === true,
+        at: new Date().toISOString(),
+      },
+      prefix,
+    );
     const reason = oneLine(result.reason ?? result.log ?? '');
     process.stdout.write(`${prefix} ${result.verdict}${reason ? `: ${reason}` : ''}\n`);
 

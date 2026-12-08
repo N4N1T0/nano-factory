@@ -14,6 +14,7 @@ const FILES = {
 function usageRecords(sb, number) {
   const execRoot = join(sb.repo, '.factory/work', 'executions', String(number));
   const [stamp] = existsSync(execRoot) ? readdirSync(execRoot) : [];
+  if (stamp === undefined) return null;
   const file = join(execRoot, stamp, 'usage.jsonl');
   if (!existsSync(file)) return null;
   return readFileSync(file, 'utf8')
@@ -101,6 +102,40 @@ test('a harness that reports no usage writes nulls and the step still passes', (
   ]) {
     assert.equal(rec[field], null, `${field} must be null, not 0`);
   }
+});
+
+test('a record that cannot be written is logged with its step and file; the step still passes', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: { steps: [{ name: 'triage', agent: 'triage', needs_info: true }] },
+    },
+    claude: { triage: { verdict: 'pass', result: REPORTED, occupy: ['usage.jsonl'] } },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /#7 \[triage\] usage not recorded in .*usage\.jsonl: /);
+  assert.match(r.stdout, /#7 \[triage\] pass/);
+});
+
+test('dry-run writes no usage records and creates no execution directory', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: { steps: [{ name: 'triage', agent: 'triage', needs_info: true }] },
+    },
+    claude: { triage: { verdict: 'pass', result: REPORTED } },
+  });
+
+  const r = sb.run(['7', '--dry-run']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(usageRecords(sb, 7), null);
+  assert.equal(existsSync(join(sb.repo, '.factory/work', 'executions', '7')), false);
 });
 
 test('the user-visible output of an agent step does not show usage', (t) => {

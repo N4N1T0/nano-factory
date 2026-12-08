@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { AGENT_FILES, BASE_CONFIG, GITATTRIBUTES, sandbox, TEMPLATE } from './helpers/sandbox.mjs';
+
+const FAKE_CUSTOM = join(dirname(fileURLToPath(import.meta.url)), 'fakes', 'custom-agent.mjs');
 
 const FILES = {
   ...AGENT_FILES,
@@ -91,6 +94,38 @@ test('a harness that reports no usage writes nulls and the step still passes', (
 
   const [rec] = usageRecords(sb, 7);
   assert.equal(rec.verdict, 'pass');
+  for (const field of [
+    'num_turns',
+    'input_tokens',
+    'output_tokens',
+    'cache_read_tokens',
+    'cache_creation_tokens',
+    'cost_usd',
+    'permission_denials',
+  ]) {
+    assert.equal(rec[field], null, `${field} must be null, not 0`);
+  }
+});
+
+test('a custom harness step writes a record with duration, verdict and null usage', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: { '.factory/pr-template.md': TEMPLATE, '.gitattributes': GITATTRIBUTES },
+    config: {
+      ...BASE_CONFIG,
+      harness: 'custom',
+      harness_command: `node "${FAKE_CUSTOM}" {agent} {prompt_file}`,
+      pipeline: { steps: [{ name: 'build', agent: 'build' }] },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+
+  const [rec] = usageRecords(sb, 7);
+  assert.equal(rec.harness, 'custom');
+  assert.equal(rec.verdict, 'pass');
+  assert.equal(typeof rec.duration_ms, 'number');
   for (const field of [
     'num_turns',
     'input_tokens',

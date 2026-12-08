@@ -207,7 +207,7 @@ async function runAgentStep(
     if (raw !== null) closeSync(raw);
   }
 
-  if (report) report.usage = adapter.usage && !r.timedOut ? adapter.usage(r.stdout) : null;
+  if (report) report.usage = !r.timedOut ? adapter.usage(r.stdout) : null;
 
   if (r.timedOut) {
     return {

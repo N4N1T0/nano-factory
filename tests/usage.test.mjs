@@ -411,3 +411,125 @@ test('a step that times out writes a record with timed_out, null tokens and cost
   }
   assert.ok(rec.duration_ms >= 600, `duration_ms ${rec.duration_ms} must cover the timeout`);
 });
+
+const FILTERED = {
+  '7/2026-12-01-10-00-00': [
+    rec({
+      issue: 7,
+      step: 'implement',
+      agent: 'implement',
+      duration_ms: 1000,
+      cost_usd: 0.1,
+      at: '2026-12-01T10:00:00.000Z',
+    }),
+  ],
+  '8/2026-12-02-10-00-00': [
+    rec({
+      issue: 8,
+      step: 'implement',
+      agent: 'implement',
+      duration_ms: 2000,
+      cost_usd: 0.2,
+      at: '2026-12-02T10:00:00.000Z',
+    }),
+    rec({
+      issue: 8,
+      step: 'review',
+      agent: 'review',
+      duration_ms: 4000,
+      cost_usd: 0.4,
+      at: '2026-12-03T09:00:00.000Z',
+    }),
+  ],
+};
+
+test('factory usage --issue includes only records of that issue', (t) => {
+  const sb = sandbox(t, { config: BASE_CONFIG });
+  seedUsage(sb, FILTERED);
+
+  const r = sb.run(['usage', '--issue', '7']);
+
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(row(r.stdout, 'total', 'all').slice(0, 2), ['1', '1.0s']);
+  assert.doesNotMatch(r.stdout, /^review /m);
+});
+
+test('factory usage --since includes only records from that ISO date on', (t) => {
+  const sb = sandbox(t, { config: BASE_CONFIG });
+  seedUsage(sb, FILTERED);
+
+  const r = sb.run(['usage', '--since', '2026-12-02']);
+
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(row(r.stdout, 'total', 'all').slice(0, 2), ['2', '6.0s']);
+  assert.deepEqual(row(r.stdout, 'agent', 'implement').slice(0, 2), ['1', '2.0s']);
+});
+
+test('factory usage --issue and --since combine', (t) => {
+  const sb = sandbox(t, { config: BASE_CONFIG });
+  seedUsage(sb, FILTERED);
+
+  const r = sb.run(['usage', '--issue', '8', '--since', '2026-12-03']);
+
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(row(r.stdout, 'total', 'all').slice(0, 2), ['1', '4.0s']);
+});
+
+test('factory usage --json prints the same totals as the text output', (t) => {
+  const sb = sandbox(t, { config: BASE_CONFIG });
+  seedUsage(sb, FILTERED);
+
+  const text = sb.run(['usage']);
+  const r = sb.run(['usage', '--json']);
+
+  assert.equal(r.code, 0, r.stderr);
+  const json = JSON.parse(r.stdout);
+  assert.deepEqual(json.total, {
+    attempts: 3,
+    duration_ms: 7000,
+    input_tokens: null,
+    output_tokens: null,
+    cache_read_tokens: null,
+    cache_creation_tokens: null,
+    cost_usd: json.total.cost_usd,
+  });
+  assert.ok(Math.abs(json.total.cost_usd - 0.7) < 1e-9);
+  assert.deepEqual(row(text.stdout, 'total', 'all'), [
+    '3',
+    '7.0s',
+    'not available',
+    'not available',
+    'not available',
+    'not available',
+    '$0.7000',
+  ]);
+  for (const a of json.byAgent) {
+    const [attempts, duration] = row(text.stdout, 'agent', a.name);
+    assert.equal(Number(attempts), a.attempts);
+    assert.equal(duration, `${(a.duration_ms / 1000).toFixed(1)}s`);
+  }
+  assert.deepEqual(
+    json.byStep.map((s) => s.name),
+    ['implement', 'review'],
+  );
+});
+
+test('factory usage --json with no executions prints an empty summary and exits 0', (t) => {
+  const sb = sandbox(t, { config: BASE_CONFIG });
+
+  const r = sb.run(['usage', '--json']);
+
+  assert.equal(r.code, 0, r.stderr);
+  const json = JSON.parse(r.stdout);
+  assert.deepEqual(json.byAgent, []);
+  assert.deepEqual(json.byStep, []);
+  assert.equal(json.total.attempts, 0);
+});
+
+test('factory usage rejects an --issue that is not a number and a --since that is not a date', (t) => {
+  const sb = sandbox(t, { config: BASE_CONFIG });
+
+  assert.equal(sb.run(['usage', '--issue', 'abc']).code, 1);
+  assert.equal(sb.run(['usage', '--since', 'yesterday']).code, 1);
+  assert.equal(sb.run(['usage', '--since']).code, 1);
+});

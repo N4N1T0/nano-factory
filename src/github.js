@@ -13,9 +13,9 @@ export class GhError extends Error {
   }
 }
 
-export function gh(args, { input } = {}) {
+export function gh(args, { input, cwd } = {}) {
   const { cmd, args: argv } = binCommand('gh', args);
-  const r = spawnSync(cmd, argv, { encoding: 'utf8', input, maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync(cmd, argv, { encoding: 'utf8', input, cwd, maxBuffer: 64 * 1024 * 1024 });
   if (r.error) {
     if (r.error.code === 'ENOENT') {
       throw new Error(

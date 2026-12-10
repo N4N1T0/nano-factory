@@ -14,6 +14,11 @@ _Avoid_: run step.
 
 **Setup**: commands that prepare the worktree before the first step. Not a step.
 
+**Gate**: the commands of the command step that must pass before the PR is opened. A failure loops back to `implement`.
+
+**Detection**: the values of `repo`, `setup` and `gates` that `factory init` infers from the repo and offers as defaults. Never imposed: a flag or an answer overrides them, and an unrecognised repo yields none.
+_Avoid_: autoconfig, guess.
+
 **Agent**: the definition of an AI assistant in the harness's folder. Several steps may use the same agent.
 
 **Harness**: the CLI that runs agents (claude, codex, custom).

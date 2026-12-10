@@ -1,5 +1,6 @@
 // `factory init` wizard: leaves a repo ready for `factory start`.
-// Asks for the harness, repo, setup commands, gates and, with `custom`, the command template;
+// Asks for the harness, repo, setup commands, gates (all with a detected default) and, with `custom`, the command template
+// (with --yes it asks nothing and accepts every detected value);
 // writes factory.yaml, copies the default agents and skills, generates the Claude permissions,
 // copies the PR template, updates .gitignore, writes .gitattributes and creates the missing labels.
 // In an already configured repo it does not ask or rewrite factory.yaml: it only creates what is missing.
@@ -11,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { stringify } from 'yaml';
 
 import { CONFIG_FILE, DEFAULT_LABELS, HARNESSES, loadConfig } from './config.js';
+import { detectProject, detectRepo, REPO_RE } from './detect.js';
 import { templateProblem } from './harnesses/custom.js';
 import { agentDir, harness as resolver } from './harnesses/index.js';
 import { ensureLabels } from './labels.js';
@@ -193,8 +195,6 @@ function tally(created, total) {
   return `${created} created, ${total - created} already present`;
 }
 
-export const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
-
 const BANDERAS_DE_CONFIG = ['harness', 'repo', 'setup', 'gates', 'command'];
 
 // Repo already configured: factory.yaml belongs to the user, it is read and not rewritten.
@@ -218,7 +218,10 @@ function fromConfig(cwd, opts) {
 }
 
 // Values that may come from a flag; whatever is missing is asked for via stdin.
-async function fromAssistant(opts) {
+// Priority for each value: flag, then answer, then detection, then error (repo) or empty (setup, gates).
+// With `yes` nothing is asked: every detected or default value is accepted.
+async function fromAssistant(cwd, opts, say) {
+  const yes = opts.yes === true;
   let harness = opts.harness;
   let repo = opts.repo;
   let setupTexto = opts.setup;
@@ -227,7 +230,8 @@ async function fromAssistant(opts) {
 
   const missingTemplate = () => (harness ?? '') === 'custom' && template === undefined;
   const questions =
-    !harness || !repo || setupTexto === undefined || gatesTexto === undefined || missingTemplate()
+    !yes &&
+    (!harness || !repo || setupTexto === undefined || gatesTexto === undefined || missingTemplate())
       ? stdinQuestions()
       : null;
   const next = async (purpose, prompt, porDefecto) => {
@@ -237,38 +241,80 @@ async function fromAssistant(opts) {
 
   try {
     if (!harness) {
-      harness = await next(
-        `The harness is the agent CLI that runs each step (${HARNESSES.join(', ')}).`,
-        `Harness [${HARNESS_POR_DEFECTO}]`,
-        HARNESS_POR_DEFECTO,
-      );
+      harness = yes
+        ? HARNESS_POR_DEFECTO
+        : await next(
+            `The harness is the agent CLI that runs each step (${HARNESSES.join(', ')}).`,
+            `Harness [${HARNESS_POR_DEFECTO}]`,
+            HARNESS_POR_DEFECTO,
+          );
     }
     if (!HARNESSES.includes(harness)) {
       throw new Error(`Unknown harness: ${harness}. Must be one of: ${HARNESSES.join(', ')}.`);
     }
+    if (yes && missingTemplate()) {
+      throw new Error('--command is required with --harness custom when --yes is given.');
+    }
     if (!repo) {
-      repo = await next(
-        'The repo is the GitHub repository whose issues the factory processes.',
-        'Repo (owner/repo)',
-        '',
-      );
+      const detected = detectRepo(cwd);
+      if (detected) say(`init: repo <- ${detected.source}: ${detected.value}`);
+      if (yes) {
+        if (!detected) {
+          throw new Error('Cannot detect the repo: pass --repo owner/repo.');
+        }
+        repo = detected.value;
+      } else {
+        repo = await next(
+          'The repo is the GitHub repository whose issues the factory processes.',
+          detected ? `Repo [${detected.value}]` : 'Repo (owner/repo)',
+          detected?.value ?? '',
+        );
+      }
     }
     if (!REPO_RE.test(repo)) {
       throw new Error(`Invalid repo: ${repo}. Must have the form owner/repo.`);
     }
+    let detected = { setup: [], gates: [], sources: {} };
+    if (setupTexto === undefined || gatesTexto === undefined) {
+      detected = detectProject(cwd);
+      if (setupTexto === undefined && detected.sources.setup) {
+        say(`init: setup <- ${detected.sources.setup}: ${detected.setup.join(', ')}`);
+      }
+      if (gatesTexto === undefined) {
+        if (detected.sources.gates) {
+          say(`init: gates <- ${detected.sources.gates}`);
+        } else if (detected.sources.packageJson) {
+          say(
+            'init: no gate scripts found in package.json (typecheck, lint, check, test): no gate proposed',
+          );
+        }
+      }
+    }
     if (setupTexto === undefined) {
-      setupTexto = await next(
-        'Setup commands run in each new worktree before the first step, comma-separated (e.g. npm ci).',
-        'Setup commands [none]',
-        '',
-      );
+      const found = detected.setup.join(', ');
+      if (yes) {
+        if (!found) say('init: warning: no setup commands detected; leaving setup empty');
+        setupTexto = found;
+      } else {
+        setupTexto = await next(
+          'Setup commands run in each new worktree before the first step, comma-separated (e.g. npm ci).',
+          `Setup commands [${found || 'none'}]`,
+          found,
+        );
+      }
     }
     if (gatesTexto === undefined) {
-      gatesTexto = await next(
-        'Gate commands must pass before the PR is opened, comma-separated (e.g. npm test, npm run lint).',
-        'Gate commands [none]',
-        '',
-      );
+      const found = detected.gates.join(', ');
+      if (yes) {
+        if (!found) say('init: warning: no gate commands detected; leaving gates empty');
+        gatesTexto = found;
+      } else {
+        gatesTexto = await next(
+          'Gate commands must pass before the PR is opened, comma-separated (e.g. npm test, npm run lint).',
+          `Gate commands [${found || 'none'}]`,
+          found,
+        );
+      }
     }
     if (missingTemplate()) {
       template = await next(
@@ -309,7 +355,7 @@ export async function init(cwd, opts = {}) {
   const { force = false, say = console.log } = opts;
   const configFile = join(cwd, CONFIG_FILE);
   const { harness, repo, labels, gatesCommands, yaml } =
-    existsSync(configFile) && !force ? fromConfig(cwd, opts) : await fromAssistant(opts);
+    existsSync(configFile) && !force ? fromConfig(cwd, opts) : await fromAssistant(cwd, opts, say);
 
   const adapter = resolver(harness);
   // factory only loads the agents from the harness folder: another folder would go unused.

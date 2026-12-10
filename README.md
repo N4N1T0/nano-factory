@@ -47,7 +47,7 @@ factory update              # later: installs the latest published version globa
 ## Usage
 
 ```bash
-factory init                # wizard: harness, repo, setup and gates; writes factory.yaml, agents, skills, PR template; creates labels
+factory init                # wizard: harness, repo, setup and gates (detected where possible); writes factory.yaml, agents, skills, PR template; creates labels
 git add factory.yaml .gitignore .gitattributes .factory/pr-template.md .claude/ && git commit   # must be on the base branch
 factory start               # preflight + background daemon
 factory list                # running daemons in every repo
@@ -56,7 +56,7 @@ factory stop
 
 | Command | What it does |
 | --- | --- |
-| `factory init [--harness claude\|codex\|custom] [--repo owner/repo] [--setup CMD,...] [--gates CMD,...] [--command TEMPLATE] [--agents DIR] [--skills DIR] [--force]` | Sets up the repo. Asks on stdin for whatever is not given as a flag. Without `--force` it does not overwrite existing files or `factory.yaml`. `--agents` only accepts the harness folder; `--command` only applies to `custom`. |
+| `factory init [--harness claude\|codex\|custom] [--repo owner/repo] [--setup CMD,...] [--gates CMD,...] [--command TEMPLATE] [--agents DIR] [--skills DIR] [--yes] [--force]` | Sets up the repo. Asks on stdin for whatever is not given as a flag, proposing detected values as defaults (see below). `--yes` / `-y` asks nothing and accepts every detected or default value. Without `--force` it does not overwrite existing files or `factory.yaml`. `--agents` only accepts the harness folder; `--command` only applies to `custom`. |
 | `factory start` / `factory stop` | `start` runs the preflight, then starts the background daemon, which logs what it watches (`Watching owner/repo for issues labelled factory-ready every 60s.`). `stop` sends SIGTERM to it and removes the PID file. PID in `.factory/factory.pid`, log in `.factory/factory.log`. One daemon per clone: `start` refuses while one is alive. |
 | `factory list` | Lists running daemons across repos: PID, repo, uptime and path. Works from any folder. Reads the index in `~/.factory/daemons/` and drops entries of dead daemons. |
 | `factory run` | Daemon in the foreground: creates missing labels, moves orphaned issues to `factory-failed`, then polls every `poll_seconds`. |
@@ -70,6 +70,8 @@ factory stop
 | `factory help` | Prints the usage. |
 
 Set `FACTORY_DEBUG=1` to see the full stack trace when a command fails.
+
+`factory init` detects what it can and says where each value came from. The repo comes from `gh repo view`, then the `origin` remote. In a Node project it reads the root `package.json` only (no workspaces): `setup` from the lockfile (`pnpm-lock.yaml`, then `yarn.lock`, then `package-lock.json`, giving `pnpm install --frozen-lockfile`, `yarn install --frozen-lockfile` or `npm ci`) and gates from the scripts `typecheck`, `check` (or `lint` when there is no `check`) and `test`, written for the detected package manager. `build` is never added, and nothing is invented: with no recognised script the prompt stays `[none]`. `--repo`, `--setup` and `--gates` win over detection, even when empty. A repo that already has `factory.yaml` is not detected or rewritten.
 
 Before starting, the preflight checks `gh` authentication and push permission, that the base branch exists, the labels, and that the PR template, `.gitattributes` and agents are on the base branch. It also checks the reviewer mentions. A failed check stops `start`; a warning does not.
 

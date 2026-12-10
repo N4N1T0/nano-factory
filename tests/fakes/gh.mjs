@@ -218,6 +218,10 @@ if (is('issue', 'list')) {
         (head === undefined || p.headRefName === head),
     );
   out(JSON.stringify(prs.map((p) => pick(p, flag('--json')))));
+} else if (is('repo', 'view')) {
+  // Like the real gh: only answers when the clone has a GitHub remote; the state says which.
+  if (!state.nameWithOwner) fail('no git remotes found');
+  out(JSON.stringify(pick({ nameWithOwner: state.nameWithOwner }, flag('--json'))));
 } else if (is('api')) {
   api(args[1]);
 } else {

@@ -55,6 +55,7 @@ export const CLEAN_FILES = {
  * @param {string[]} opts.collaborators repo collaborator logins
  * @param {string[]} opts.users logins that exist as users on GitHub
  * @param {Record<string,string>} opts.failOnce `gh` subcommands ("issue edit") that fail once with that stderr
+ * @param {string} opts.nameWithOwner what the fake `gh repo view` reports (absent: it fails, like a clone without a GitHub remote)
  * @param {object} t node:test context, used to clean up when the test ends
  */
 export function sandbox(
@@ -72,6 +73,7 @@ export function sandbox(
     users,
     pulls = [],
     failOnce = {},
+    nameWithOwner,
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-test-'));
@@ -132,6 +134,7 @@ export function sandbox(
         collaborators: collabs,
         users: users ?? collabs,
         failOnce,
+        ...(nameWithOwner ? { nameWithOwner } : {}),
         calls: [],
       },
       null,

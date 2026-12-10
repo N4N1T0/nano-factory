@@ -23,6 +23,7 @@ const COMANDOS = [
   'issue edit',
   'issue comment',
   'label create',
+  'repo view',
   'api',
 ];
 

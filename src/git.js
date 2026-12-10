@@ -27,6 +27,7 @@ export function removeWorktree(dir, branch) {
   try {
     rmSync(dir, { recursive: true, force: true });
   } catch {}
+  git(['worktree', 'prune']);
   if (branch) git(['branch', '-D', branch]);
 }
 

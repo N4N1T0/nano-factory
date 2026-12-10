@@ -241,7 +241,7 @@ async function runAgentStep(
   return verdict;
 }
 
-export async function processIssue(config, issue, { force } = {}) {
+export async function processIssue(config, issue) {
   const workdir = resolve(config.workdir);
   const number = issue.number;
   const wtd = worktreeDirPath(workdir, number);
@@ -256,8 +256,7 @@ export async function processIssue(config, issue, { force } = {}) {
     FACTORY_PROMPT_FILE: joinPath(execDir, 'context.md'),
   };
 
-  // 1. Worktree (clean it if --force).
-  if (force) removeWorktree(wtd, branchFor(number));
+  removeWorktree(wtd, branchFor(number));
 
   const fetch = git(['fetch', 'origin', config.base]);
   if (fetch.code !== 0) {

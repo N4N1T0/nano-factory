@@ -87,7 +87,12 @@ export async function executeIssue(config, issue, { force = false } = {}) {
       return { result: { outcome: 'failed' }, issue };
     }
 
-    const result = await processIssue(config, issue, { force });
+    let result;
+    try {
+      result = await processIssue(config, issue);
+    } catch (err) {
+      result = { outcome: 'failed', log: [err.message, err.log].filter(Boolean).join('\n') };
+    }
 
     if (result.outcome === 'ship') {
       return publicarPR(config, issue, result, { force });

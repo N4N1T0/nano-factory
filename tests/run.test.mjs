@@ -1454,3 +1454,25 @@ test('without read_only, a step named review can modify the worktree', (t) => {
   assert.equal(r.code, 0, r.stderr);
   assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
 });
+
+test('re-running an issue after a failed run replaces the leftover worktree without --force', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        steps: [{ name: 'build', command: ['test -f ok.txt || (touch ok.txt; exit 1)'] }],
+      },
+    },
+  });
+  const first = sb.run(['7']);
+  assert.equal(first.code, 0, first.stderr);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
+  assert.ok(existsSync(wtDir(sb, 7)));
+
+  const second = sb.run(['7']);
+  assert.equal(second.code, 0, second.stderr);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
+  assert.doesNotMatch(lastComment(sb, 7).body, /could not create the worktree/);
+});

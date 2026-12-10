@@ -1,6 +1,6 @@
 {
   "name": "nano-factory",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Minimal CLI that turns GitHub issues labelled factory-ready into pull requests through a pipeline of AI agents and commands.",
   "type": "module",
   "license": "MIT",

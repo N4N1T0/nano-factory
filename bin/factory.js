@@ -13,7 +13,7 @@ import { update, version } from '../src/update.js';
 import { formatUsage, readUsage, summarise } from '../src/usage.js';
 
 const USAGE = `Usage:
-  factory init [--harness claude|codex|custom] [--repo owner/repo] [--setup CMD,...] [--gates CMD,...] [--command TEMPLATE] [--agents DIR] [--skills DIR] [--force]
+  factory init [--harness claude|codex|custom] [--repo owner/repo] [--setup CMD,...] [--gates CMD,...] [--command TEMPLATE] [--agents DIR] [--skills DIR] [--yes|-y] [--force]
   factory start | stop | run
   factory list
   factory <number> [--force]
@@ -38,12 +38,14 @@ function parseArgs(argv) {
       if (eq !== -1) {
         flags.add(a.slice(2, eq));
         flagValues.set(a.slice(2, eq), a.slice(eq + 1));
-      } else if (i + 1 < argv.length && !argv[i + 1].startsWith('--')) {
+      } else if (i + 1 < argv.length && !argv[i + 1].startsWith('--') && argv[i + 1] !== '-y') {
         flags.add(a.slice(2));
         flagValues.set(a.slice(2), argv[++i]);
       } else {
         flags.add(a.slice(2));
       }
+    } else if (a === '-y') {
+      flags.add('yes');
     } else {
       positional.push(a);
     }
@@ -247,6 +249,7 @@ async function main(argv) {
           'setup',
           'gates',
           'command',
+          'yes',
           'force',
           'help',
         ].includes(f),
@@ -266,6 +269,7 @@ async function main(argv) {
         setup: flagValues.get('setup'),
         gates: flagValues.get('gates'),
         command: flagValues.get('command'),
+        yes: flags.has('yes'),
         force: flags.has('force'),
       });
       console.log(initMensaje(result));

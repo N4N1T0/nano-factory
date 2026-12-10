@@ -455,3 +455,140 @@ test('in a configured repo, the progress lines say what was already present', (t
   ]);
   assert.doesNotMatch(r.stdout, /creating label /);
 });
+
+// Repo detection (#120).
+
+const NO_GH_VIEW = { 'repo view': 'no git remotes found' };
+
+test('factory init proposes the repo from gh repo view and Enter accepts it', (t) => {
+  const sb = sandbox(t, { ...BASE, nameWithOwner: 'acme/detected' });
+  const r = sb.run(['init'], { input: '\n\n\n\n' });
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /Repo \[acme\/detected\]/);
+  assert.match(r.stdout, /init: repo <- gh repo view: acme\/detected/);
+  assert.equal(parse(lee(sb, 'factory.yaml')).repo, 'acme/detected');
+});
+
+for (const [name, url] of [
+  ['HTTPS', 'https://github.com/acme/remote.git'],
+  ['SSH scp-style', 'git@github.com:acme/remote.git'],
+  ['SSH url', 'ssh://git@github.com/acme/remote'],
+]) {
+  test(`factory init falls back to the origin remote (${name})`, (t) => {
+    const sb = sandbox(t, { ...BASE, failOnce: NO_GH_VIEW });
+    sb.git('remote', 'set-url', 'origin', url);
+    const r = sb.run(['init'], { input: '\n\n\n\n' });
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /Repo \[acme\/remote\]/);
+    assert.match(r.stdout, /init: repo <- git remote get-url origin: acme\/remote/);
+    assert.equal(parse(lee(sb, 'factory.yaml')).repo, 'acme/remote');
+  });
+}
+
+test('factory init asks for the repo as before when the remote is not on GitHub', (t) => {
+  const sb = sandbox(t, { ...BASE, failOnce: NO_GH_VIEW });
+  sb.git('remote', 'set-url', 'origin', 'https://gitlab.com/acme/remote.git');
+  const r = sb.run(['init'], { input: '\nacme/typed\n\n\n' });
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /Repo \(owner\/repo\)/);
+  assert.doesNotMatch(r.stdout, /init: repo <-/);
+  assert.equal(parse(lee(sb, 'factory.yaml')).repo, 'acme/typed');
+});
+
+test('factory init asks for the repo as before when there is no remote', (t) => {
+  const sb = sandbox(t, { ...BASE, failOnce: NO_GH_VIEW });
+  sb.git('remote', 'remove', 'origin');
+  const r = sb.run(['init'], { input: '\nacme/typed\n\n\n' });
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /Repo \(owner\/repo\)/);
+  assert.equal(parse(lee(sb, 'factory.yaml')).repo, 'acme/typed');
+});
+
+test('factory init --repo wins over the detected repo', (t) => {
+  const sb = sandbox(t, { ...BASE, nameWithOwner: 'acme/detected' });
+  const r = sb.run(['init', '--repo', 'acme/flag'], { input: '\n\n\n' });
+  assert.equal(r.code, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /init: repo <-/);
+  assert.equal(parse(lee(sb, 'factory.yaml')).repo, 'acme/flag');
+});
+
+test('factory init --yes accepts the detected values and asks nothing', (t) => {
+  const sb = sandbox(t, { ...BASE, nameWithOwner: 'acme/detected' });
+  const r = sb.run(['init', '--yes']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /init: repo <- gh repo view: acme\/detected/);
+  assert.doesNotMatch(r.stdout, /Harness \[/);
+  const cfg = parse(lee(sb, 'factory.yaml'));
+  assert.equal(cfg.repo, 'acme/detected');
+  assert.equal(cfg.harness, 'claude');
+  assert.equal(cfg.pipeline.setup, undefined);
+  assert.equal(
+    steps(cfg).find((s) => s.name === 'gates'),
+    undefined,
+  );
+});
+
+test('factory init -y is the short form and still honours explicit flags', (t) => {
+  const sb = sandbox(t, { ...BASE, nameWithOwner: 'acme/detected' });
+  const r = sb.run(['init', '-y', '--setup', 'npm ci', '--gates', 'npm test']);
+  assert.equal(r.code, 0, r.stderr);
+  const cfg = parse(lee(sb, 'factory.yaml'));
+  assert.equal(cfg.repo, 'acme/detected');
+  assert.deepEqual(cfg.pipeline.setup, ['npm ci']);
+  assert.deepEqual(steps(cfg).find((s) => s.name === 'gates').command, ['npm test']);
+});
+
+test('factory init --yes fails when no repo can be detected', (t) => {
+  const sb = sandbox(t, BASE);
+  const r = sb.run(['init', '--yes']);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /Cannot detect the repo: pass --repo owner\/repo/);
+  assert.equal(existsSync(join(sb.repo, 'factory.yaml')), false);
+});
+
+test('factory init --yes with --repo works without detection', (t) => {
+  const sb = sandbox(t, BASE);
+  const r = sb.run(['init', '--yes', '--repo', 'acme/flag']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(parse(lee(sb, 'factory.yaml')).repo, 'acme/flag');
+});
+
+test('factory init --yes in a configured repo behaves as without it', (t) => {
+  const sb = sandbox(t, { config: { repo: 'acme/widgets' }, nameWithOwner: 'acme/detected' });
+  const before = lee(sb, 'factory.yaml');
+  const r = sb.run(['init', '--yes']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /factory\.yaml: already present, not rewritten/);
+  assert.doesNotMatch(r.stdout, /init: repo <-/);
+  assert.equal(lee(sb, 'factory.yaml'), before);
+});
+
+test('factory init rejects a detected repo that is not owner/repo', (t) => {
+  const sb = sandbox(t, { ...BASE, nameWithOwner: 'not a repo' });
+  const r = sb.run(['init', '--yes']);
+  assert.equal(r.code, 1);
+  assert.equal(existsSync(join(sb.repo, 'factory.yaml')), false);
+});
+
+test('factory init --yes honours --harness custom with --command', (t) => {
+  const sb = sandbox(t, { ...BASE, nameWithOwner: 'acme/detected' });
+  const r = sb.run([
+    'init',
+    '--yes',
+    '--harness',
+    'custom',
+    '--command',
+    'run {agent} {prompt_file}',
+  ]);
+  assert.equal(r.code, 0, r.stderr);
+  const cfg = parse(lee(sb, 'factory.yaml'));
+  assert.equal(cfg.harness, 'custom');
+  assert.equal(cfg.harness_command, 'run {agent} {prompt_file}');
+});
+
+test('factory init --yes with --harness custom and no --command fails', (t) => {
+  const sb = sandbox(t, { ...BASE, nameWithOwner: 'acme/detected' });
+  const r = sb.run(['init', '--yes', '--harness', 'custom']);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /--command is required/);
+});

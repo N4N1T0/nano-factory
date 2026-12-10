@@ -1462,7 +1462,7 @@ test('re-running an issue after a failed run replaces the leftover worktree with
     config: {
       ...BASE_CONFIG,
       pipeline: {
-        steps: [{ name: 'build', command: ['test -f ok.txt || (touch ok.txt; exit 1)'] }],
+        steps: [{ name: 'build', command: ['exit 1'] }],
       },
     },
   });

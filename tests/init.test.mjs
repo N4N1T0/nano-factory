@@ -592,3 +592,145 @@ test('factory init --yes with --harness custom and no --command fails', (t) => {
   assert.equal(r.code, 1);
   assert.match(r.stderr, /--command is required/);
 });
+
+// --- Detection of setup and gates from a Node project (issue #121) ---
+
+const pkg = (scripts) => JSON.stringify({ name: 'x', scripts });
+
+// `--yes` init in a repo with `files`; returns the run result and the parsed factory.yaml.
+function initYes(t, files, extra = []) {
+  const sb = sandbox(t, { config: null, issues: {}, files });
+  const r = sb.run(['init', '--yes', '--harness', 'claude', '--repo', 'acme/widgets', ...extra]);
+  const cfg = existsSync(join(sb.repo, 'factory.yaml')) ? parse(lee(sb, 'factory.yaml')) : null;
+  return { sb, r, cfg };
+}
+
+const gatesOf = (cfg) => cfg.pipeline.steps.find((s) => s.name === 'gates')?.command;
+
+for (const [lockfile, setup] of [
+  ['package-lock.json', 'npm ci'],
+  ['pnpm-lock.yaml', 'pnpm install --frozen-lockfile'],
+  ['yarn.lock', 'yarn install --frozen-lockfile'],
+]) {
+  test(`init --yes proposes "${setup}" from ${lockfile}`, (t) => {
+    const { r, cfg } = initYes(t, { 'package.json': pkg({}), [lockfile]: '' });
+    assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual(cfg.pipeline.setup, [setup]);
+    assert.match(r.stdout, new RegExp(`init: setup <- ${lockfile.replace('.', '\\.')}: `));
+  });
+}
+
+test('init detection prefers pnpm, then yarn, then npm when several lockfiles exist', (t) => {
+  const all = initYes(t, {
+    'package.json': pkg({}),
+    'package-lock.json': '',
+    'yarn.lock': '',
+    'pnpm-lock.yaml': '',
+  });
+  assert.deepEqual(all.cfg.pipeline.setup, ['pnpm install --frozen-lockfile']);
+  const two = initYes(t, { 'package.json': pkg({}), 'package-lock.json': '', 'yarn.lock': '' });
+  assert.deepEqual(two.cfg.pipeline.setup, ['yarn install --frozen-lockfile']);
+});
+
+test('init detection proposes typecheck, check and test as gates, in that order', (t) => {
+  const { r, cfg, sb } = initYes(t, {
+    'package.json': pkg({ test: 'x', check: 'x', typecheck: 'x', build: 'x' }),
+    'package-lock.json': '',
+  });
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(gatesOf(cfg), ['npm run typecheck', 'npm run check', 'npm test']);
+  assert.match(r.stdout, /init: gates <- package.json scripts: typecheck, check, test/);
+  const { permissions } = JSON.parse(lee(sb, '.claude/settings.json'));
+  for (const c of ['npm run typecheck', 'npm run check', 'npm test']) {
+    assert.ok(permissions.allow.includes(`Bash(${c}:*)`), c);
+  }
+});
+
+test('init detection uses lint alone, and only check when both exist', (t) => {
+  assert.deepEqual(gatesOf(initYes(t, { 'package.json': pkg({ lint: 'x' }) }).cfg), [
+    'npm run lint',
+  ]);
+  assert.deepEqual(gatesOf(initYes(t, { 'package.json': pkg({ check: 'x' }) }).cfg), [
+    'npm run check',
+  ]);
+  const both = initYes(t, { 'package.json': pkg({ lint: 'x', check: 'x' }) });
+  assert.deepEqual(gatesOf(both.cfg), ['npm run check']);
+});
+
+test('init detection writes gate commands for the detected package manager', (t) => {
+  const scripts = pkg({ check: 'x', test: 'x' });
+  const pnpm = initYes(t, { 'package.json': scripts, 'pnpm-lock.yaml': '' });
+  assert.deepEqual(gatesOf(pnpm.cfg), ['pnpm run check', 'pnpm test']);
+  const yarn = initYes(t, { 'package.json': scripts, 'yarn.lock': '' });
+  assert.deepEqual(gatesOf(yarn.cfg), ['yarn check', 'yarn test']);
+});
+
+test('init detection never adds build as a gate', (t) => {
+  const { r, cfg } = initYes(t, { 'package.json': pkg({ build: 'x' }), 'package-lock.json': '' });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(gatesOf(cfg), undefined);
+  assert.match(r.stdout, /no gate scripts found in package\.json/);
+});
+
+test('init detection with no scripts, invalid JSON or no package.json invents nothing', (t) => {
+  for (const files of [
+    { 'package.json': JSON.stringify({ name: 'x' }) },
+    { 'package.json': '{ not json', 'package-lock.json': '' },
+    { 'pnpm-lock.yaml': '' },
+    {},
+  ]) {
+    const { r, cfg } = initYes(t, files);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(cfg.pipeline.setup, undefined, JSON.stringify(files));
+    assert.equal(gatesOf(cfg), undefined, JSON.stringify(files));
+  }
+  const bad = initYes(t, { 'package.json': '{ not json' });
+  assert.doesNotMatch(bad.r.stdout, /init: (setup|gates) <-/);
+});
+
+test('init --setup and --gates win over detection, including an empty value', (t) => {
+  const files = { 'package.json': pkg({ test: 'x' }), 'pnpm-lock.yaml': '' };
+  const typed = initYes(t, files, ['--setup', 'make deps', '--gates', 'make test']);
+  assert.deepEqual(typed.cfg.pipeline.setup, ['make deps']);
+  assert.deepEqual(gatesOf(typed.cfg), ['make test']);
+  assert.doesNotMatch(typed.r.stdout, /init: (setup|gates) <-/);
+  const empty = initYes(t, files, ['--setup', '', '--gates', '']);
+  assert.equal(empty.cfg.pipeline.setup, undefined);
+  assert.equal(gatesOf(empty.cfg), undefined);
+});
+
+test('init interactive offers the detected values as defaults, Enter accepts them', (t) => {
+  const sb = sandbox(t, {
+    config: null,
+    issues: {},
+    files: { 'package.json': pkg({ test: 'x' }), 'package-lock.json': '' },
+  });
+  const r = sb.run(['init'], { input: 'claude\nacme/widgets\n\n\n' });
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /Setup commands \[npm ci\]/);
+  assert.match(r.stdout, /Gate commands \[npm test\]/);
+  const cfg = parse(lee(sb, 'factory.yaml'));
+  assert.deepEqual(cfg.pipeline.setup, ['npm ci']);
+  assert.deepEqual(gatesOf(cfg), ['npm test']);
+});
+
+test('init interactive keeps the [none] prompt when nothing is detected', (t) => {
+  const sb = sandbox(t, { config: null, issues: {} });
+  const r = sb.run(['init'], { input: 'claude\nacme/widgets\n\n\n' });
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /Setup commands \[none\]/);
+  assert.match(r.stdout, /Gate commands \[none\]/);
+});
+
+test('init in a configured repo does not detect or rewrite factory.yaml', (t) => {
+  const yaml = 'repo: acme/widgets\n';
+  const sb = sandbox(t, {
+    config: yaml,
+    issues: {},
+    files: { 'package.json': pkg({ test: 'x' }), 'package-lock.json': '' },
+  });
+  const r = sb.run(['init']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(lee(sb, 'factory.yaml'), yaml);
+  assert.doesNotMatch(r.stdout, /init: (setup|gates) <-/);
+});

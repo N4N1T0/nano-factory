@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { stringify } from 'yaml';
 
 import { CONFIG_FILE, DEFAULT_LABELS, HARNESSES, loadConfig } from './config.js';
-import { detectRepo } from './detect.js';
+import { detectRepo, REPO_RE } from './detect.js';
 import { templateProblem } from './harnesses/custom.js';
 import { agentDir, harness as resolver } from './harnesses/index.js';
 import { ensureLabels } from './labels.js';
@@ -195,8 +195,6 @@ function tally(created, total) {
   return `${created} created, ${total - created} already present`;
 }
 
-export const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
-
 const BANDERAS_DE_CONFIG = ['harness', 'repo', 'setup', 'gates', 'command'];
 
 // Repo already configured: factory.yaml belongs to the user, it is read and not rewritten.
@@ -254,6 +252,9 @@ async function fromAssistant(cwd, opts, say) {
     if (!HARNESSES.includes(harness)) {
       throw new Error(`Unknown harness: ${harness}. Must be one of: ${HARNESSES.join(', ')}.`);
     }
+    if (yes && missingTemplate()) {
+      throw new Error('--command is required with --harness custom when --yes is given.');
+    }
     if (!repo) {
       const detected = detectRepo(cwd);
       if (detected) say(`init: repo <- ${detected.source}: ${detected.value}`);
@@ -275,7 +276,7 @@ async function fromAssistant(cwd, opts, say) {
     }
     if (setupTexto === undefined) {
       if (yes) {
-        say('init: warning: no setup commands detected; leaving setup empty');
+        say('init: warning: no setup commands given; leaving setup empty');
         setupTexto = '';
       } else {
         setupTexto = await next(
@@ -287,7 +288,7 @@ async function fromAssistant(cwd, opts, say) {
     }
     if (gatesTexto === undefined) {
       if (yes) {
-        say('init: warning: no gate commands detected; leaving gates empty');
+        say('init: warning: no gate commands given; leaving gates empty');
         gatesTexto = '';
       } else {
         gatesTexto = await next(
@@ -296,9 +297,6 @@ async function fromAssistant(cwd, opts, say) {
           '',
         );
       }
-    }
-    if (missingTemplate() && yes) {
-      throw new Error('--command is required with --harness custom when --yes is given.');
     }
     if (missingTemplate()) {
       template = await next(

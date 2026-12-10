@@ -562,3 +562,33 @@ test('factory init --yes in a configured repo behaves as without it', (t) => {
   assert.doesNotMatch(r.stdout, /init: repo <-/);
   assert.equal(lee(sb, 'factory.yaml'), before);
 });
+
+test('factory init rejects a detected repo that is not owner/repo', (t) => {
+  const sb = sandbox(t, { ...BASE, nameWithOwner: 'not a repo' });
+  const r = sb.run(['init', '--yes']);
+  assert.equal(r.code, 1);
+  assert.equal(existsSync(join(sb.repo, 'factory.yaml')), false);
+});
+
+test('factory init --yes honours --harness custom with --command', (t) => {
+  const sb = sandbox(t, { ...BASE, nameWithOwner: 'acme/detected' });
+  const r = sb.run([
+    'init',
+    '--yes',
+    '--harness',
+    'custom',
+    '--command',
+    'run {agent} {prompt_file}',
+  ]);
+  assert.equal(r.code, 0, r.stderr);
+  const cfg = parse(lee(sb, 'factory.yaml'));
+  assert.equal(cfg.harness, 'custom');
+  assert.equal(cfg.harness_command, 'run {agent} {prompt_file}');
+});
+
+test('factory init --yes with --harness custom and no --command fails', (t) => {
+  const sb = sandbox(t, { ...BASE, nameWithOwner: 'acme/detected' });
+  const r = sb.run(['init', '--yes', '--harness', 'custom']);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /--command is required/);
+});

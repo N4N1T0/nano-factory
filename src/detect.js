@@ -1,10 +1,10 @@
 // Detection: values `factory init` infers from the clone and offers as defaults.
-// Each function returns `{ value, source }` or null. It never throws: failure means "nothing detected".
+// `detectRepo` returns `{ value, source }` or null. It never throws: failure means "nothing detected".
 
 import { git } from './git.js';
 import { gh } from './github.js';
 
-const OWNER_REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+export const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
 // `https://github.com/o/r.git`, `git@github.com:o/r.git` and `ssh://git@github.com/o/r` -> `o/r`.
 // Any other host yields null.
@@ -12,13 +12,13 @@ export function repoFromRemoteUrl(url) {
   const match = /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?github\.com[:/]+([^/]+\/[^/]+?)(?:\.git)?\/?$/i.exec(
     url.trim(),
   );
-  return match && OWNER_REPO.test(match[1]) ? match[1] : null;
+  return match && REPO_RE.test(match[1]) ? match[1] : null;
 }
 
 function fromGh(cwd) {
   try {
     const { nameWithOwner } = JSON.parse(gh(['repo', 'view', '--json', 'nameWithOwner'], { cwd }));
-    return OWNER_REPO.test(nameWithOwner) ? nameWithOwner : null;
+    return REPO_RE.test(nameWithOwner) ? nameWithOwner : null;
   } catch {
     return null;
   }

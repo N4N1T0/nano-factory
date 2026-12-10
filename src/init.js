@@ -1,5 +1,5 @@
 // `factory init` wizard: leaves a repo ready for `factory start`.
-// Asks for the harness, repo (default: detected), setup commands, gates and, with `custom`, the command template
+// Asks for the harness, repo, setup commands, gates (all with a detected default) and, with `custom`, the command template
 // (with --yes it asks nothing and accepts every detected value);
 // writes factory.yaml, copies the default agents and skills, generates the Claude permissions,
 // copies the PR template, updates .gitignore, writes .gitattributes and creates the missing labels.
@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { stringify } from 'yaml';
 
 import { CONFIG_FILE, DEFAULT_LABELS, HARNESSES, loadConfig } from './config.js';
-import { detectRepo, REPO_RE } from './detect.js';
+import { detectProject, detectRepo, REPO_RE } from './detect.js';
 import { templateProblem } from './harnesses/custom.js';
 import { agentDir, harness as resolver } from './harnesses/index.js';
 import { ensureLabels } from './labels.js';
@@ -274,27 +274,45 @@ async function fromAssistant(cwd, opts, say) {
     if (!REPO_RE.test(repo)) {
       throw new Error(`Invalid repo: ${repo}. Must have the form owner/repo.`);
     }
+    let detected = { setup: [], gates: [], sources: {} };
+    if (setupTexto === undefined || gatesTexto === undefined) {
+      detected = detectProject(cwd);
+      if (setupTexto === undefined && detected.sources.setup) {
+        say(`init: setup <- ${detected.sources.setup}: ${detected.setup.join(', ')}`);
+      }
+      if (gatesTexto === undefined) {
+        if (detected.sources.gates) {
+          say(`init: gates <- ${detected.sources.gates}`);
+        } else if (detected.sources.packageJson) {
+          say(
+            'init: no gate scripts found in package.json (typecheck, lint, check, test): no gate proposed',
+          );
+        }
+      }
+    }
     if (setupTexto === undefined) {
+      const found = detected.setup.join(', ');
       if (yes) {
-        say('init: warning: no setup commands given; leaving setup empty');
-        setupTexto = '';
+        if (!found) say('init: warning: no setup commands detected; leaving setup empty');
+        setupTexto = found;
       } else {
         setupTexto = await next(
           'Setup commands run in each new worktree before the first step, comma-separated (e.g. npm ci).',
-          'Setup commands [none]',
-          '',
+          `Setup commands [${found || 'none'}]`,
+          found,
         );
       }
     }
     if (gatesTexto === undefined) {
+      const found = detected.gates.join(', ');
       if (yes) {
-        say('init: warning: no gate commands given; leaving gates empty');
-        gatesTexto = '';
+        if (!found) say('init: warning: no gate commands detected; leaving gates empty');
+        gatesTexto = found;
       } else {
         gatesTexto = await next(
           'Gate commands must pass before the PR is opened, comma-separated (e.g. npm test, npm run lint).',
-          'Gate commands [none]',
-          '',
+          `Gate commands [${found || 'none'}]`,
+          found,
         );
       }
     }

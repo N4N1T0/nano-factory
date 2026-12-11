@@ -13,5 +13,6 @@ Write the artifact `triage.json` with a `verdict`:
 - `needs_info` if essential information from the author is missing.
 
 If the verdict is not `pass`, add `reason`: one sentence with the reason. It appears in the factory log.
+Add `evidence`: a short list of what you verified (files read, commands run and their result). The factory prints it next to the verdict.
 
 Do not implement anything. Only evaluate and write `triage.json`.

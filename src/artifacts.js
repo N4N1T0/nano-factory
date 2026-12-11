@@ -50,16 +50,22 @@ export function writeContext(execDir, issue, step, base, prBlock) {
   writeFileSync(join(execDir, 'context.md'), `${lines.join('\n')}\n`);
 }
 
-// Returns { verdict, reason? } or null if <step>.json is missing or does not carry a valid verdict.
+// Returns { verdict, reason?, evidence? } or null if <step>.json is missing or does not carry a valid verdict.
+// `evidence` is the list of non-empty strings the agent gave; it is left out when there are none.
 export function readVerdict(execDir, step) {
   const file = join(execDir, `${step}.json`);
   if (!existsSync(file)) return null;
   try {
     const data = JSON.parse(readFileSync(file, 'utf8'));
     if (data && typeof data.verdict === 'string') {
-      return typeof data.reason === 'string'
-        ? { verdict: data.verdict, reason: data.reason }
-        : { verdict: data.verdict };
+      const evidence = Array.isArray(data.evidence)
+        ? data.evidence.filter((e) => typeof e === 'string' && e.trim()).map((e) => e.trim())
+        : [];
+      return {
+        verdict: data.verdict,
+        ...(typeof data.reason === 'string' ? { reason: data.reason } : {}),
+        ...(evidence.length ? { evidence } : {}),
+      };
     }
     return null;
   } catch {

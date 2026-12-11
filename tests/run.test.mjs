@@ -1476,3 +1476,85 @@ test('re-running an issue after a failed run replaces the leftover worktree with
   assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
   assert.doesNotMatch(lastComment(sb, 7).body, /could not create the worktree/);
 });
+
+const EVIDENCE_STEPS = (extra = {}) => [
+  { name: 'implement', agent: 'implement' },
+  { name: 'review', agent: 'review', on_fail: 'implement', ...extra },
+];
+
+test('evidence: a pass with evidence prints it next to the verdict', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: { ...BASE_CONFIG, pipeline: { steps: EVIDENCE_STEPS() } },
+    claude: {
+      implement: { verdict: 'pass' },
+      review: { verdict: 'pass', extra: { evidence: ['read src/a.js', 'ran npm test'] } },
+    },
+  });
+  const r = sb.run(['7']);
+  assert.match(r.stdout, /#7 \[review\] pass \(evidence: read src\/a\.js; ran npm test\)/);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
+});
+
+test('evidence: without require_evidence a pass with no evidence keeps the current behaviour', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: { ...BASE_CONFIG, pipeline: { steps: EVIDENCE_STEPS() } },
+    claude: { implement: { verdict: 'pass' }, review: { verdict: 'pass' } },
+  });
+  const r = sb.run(['7']);
+  assert.match(r.stdout, /#7 \[review\] pass$/m);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
+});
+
+test('evidence: require_evidence turns a pass without evidence into a fail that loops back and exhausts max_iterations', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: { max_iterations: 1, steps: EVIDENCE_STEPS({ require_evidence: true }) },
+    },
+    claude: {
+      implement: { verdict: 'pass' },
+      review: { verdict: 'pass', extra: { evidence: [] } },
+    },
+  });
+  const r = sb.run(['7']);
+  const reviewLines = r.stdout.split('\n').filter((l) => l.startsWith('#7 [review] fail'));
+  assert.equal(reviewLines.length, 2);
+  assert.match(reviewLines[0], /missing evidence$/);
+  assert.equal(sb.claudeCalls().filter((c) => c.agent === 'implement').length, 2);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
+});
+
+test('evidence: require_evidence lets a pass with evidence through', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: { ...BASE_CONFIG, pipeline: { steps: EVIDENCE_STEPS({ require_evidence: true }) } },
+    claude: {
+      implement: { verdict: 'pass' },
+      review: { verdict: 'pass', extra: { evidence: ['ran npm test'] } },
+    },
+  });
+  const r = sb.run(['7']);
+  assert.match(r.stdout, /#7 \[review\] pass \(evidence: ran npm test\)/);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
+});
+
+test('evidence: require_evidence is rejected on a command step', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: { steps: [{ name: 'gate', command: ['true'], require_evidence: true }] },
+    },
+  });
+  const r = sb.run(['7', '--dry-run']);
+  assert.notEqual(r.code, 0);
+  assert.match(r.stderr + r.stdout, /`require_evidence: true` is only valid in an `agent` step/);
+});

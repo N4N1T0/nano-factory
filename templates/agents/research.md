@@ -15,6 +15,6 @@ Use the `research` skill to investigate against primary sources. This run has th
 
 Write two artifacts:
 - `plan.md`: the implementation plan (what to change, why, how to test it).
-- `research.json`: with `verdict: "pass"`, a summary of what you investigated and `files`: the list of paths, relative to the repo root, that the issue may touch (code, tests and docs, new files included). It is the diff scope: review fails if the diff touches a file that is not in `files`.
+- `research.json`: with `verdict: "pass"`, a summary of what you investigated and `files`: the list of paths, relative to the repo root, that the issue may touch (code, tests and docs, new files included). It is the diff scope: review fails if the diff touches a file that is not in `files`. Also add `evidence`: a short list of what you verified (files read, commands run). The factory prints it next to the verdict.
 
 Do not implement code changes yet. Only investigate and write the plan.

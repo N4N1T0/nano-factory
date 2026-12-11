@@ -17,5 +17,6 @@ Write the artifact `implement.json` with a `verdict`:
 - `fail` if something failed or was left pending.
 
 If the verdict is not `pass`, add `reason`: one sentence with the reason. It appears in the factory log.
+Add `evidence`: a short list of what you verified (files read, commands run and their result). The factory prints it next to the verdict.
 
 You may edit files in the worktree. Do not open PRs or commits (the ship step does that).

@@ -236,7 +236,11 @@ async function runAgentStep(
   }
   if (step.scope && verdict.verdict === 'pass') {
     const scopeCheck = { step: step.name, from: step.scope, dir: wd, baselineTree, prefix };
-    return applyScope(execDir, scopeCheck) ?? verdict;
+    const outOfScope = applyScope(execDir, scopeCheck);
+    if (outOfScope) return outOfScope;
+  }
+  if (step.require_evidence && verdict.verdict === 'pass' && !verdict.evidence) {
+    return { verdict: 'fail', reason: 'missing evidence' };
   }
   return verdict;
 }
@@ -349,7 +353,12 @@ export async function processIssue(config, issue) {
       prefix,
     );
     const reason = oneLine(result.reason ?? result.log ?? '');
-    process.stdout.write(`${prefix} ${result.verdict}${reason ? `: ${reason}` : ''}\n`);
+    const evidenceNote = result.evidence
+      ? ` (evidence: ${oneLine(result.evidence.join('; '))})`
+      : '';
+    process.stdout.write(
+      `${prefix} ${result.verdict}${evidenceNote}${reason ? `: ${reason}` : ''}\n`,
+    );
 
     if (result.verdict === 'pass') {
       stepIndex++;

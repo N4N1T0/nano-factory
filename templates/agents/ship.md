@@ -12,6 +12,7 @@ Use the `pr` skill to shape the title and body, following the PR template. What 
 
 Write the artifact `ship.json` with:
 - `verdict: "pass"`
+- `evidence`: a short list of what you verified (for example, that you read `diff.patch`)
 - `title`: the PR title
 - `body`: the PR body (it must include `Closes #N` and the reviewer mentions)
 

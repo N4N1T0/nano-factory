@@ -173,7 +173,7 @@ test('dry-run writes no usage records and creates no execution directory', (t) =
   assert.equal(existsSync(join(sb.repo, '.factory/work', 'executions', '7')), false);
 });
 
-test('the user-visible output of an agent step does not show usage', (t) => {
+test('the output of an agent step does not show usage; only the end-of-issue summary shows cost', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },
     files: FILES,
@@ -187,7 +187,9 @@ test('the user-visible output of an agent step does not show usage', (t) => {
   const r = sb.run(['7']);
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /#7 \[triage\] {3}Looks clear\./);
-  assert.doesNotMatch(r.stdout, /usage|0\.0123|cost/i);
+  const stepLines = r.stdout.split('\n').filter((l) => l.startsWith('#7 [triage]'));
+  assert.doesNotMatch(stepLines.join('\n'), /usage|0\.0123|cost/i);
+  assert.match(r.stdout, /^#7 summary: 1 steps, 0 loop-backs, .*, \$0\.0123, no PR$/m);
 });
 
 // Records as two executions left them: one per line in each execution's usage.jsonl.
@@ -916,4 +918,20 @@ test('a failing command step appends a record with its non-zero exit code', (t) 
   assert.equal(rec.exit_code, 3);
   assert.match(rec.reason, /exited with code 3/);
   for (const field of HARNESS_FIELDS) assert.equal(rec[field], null, `${field} must be null`);
+});
+
+test('factory usage links each issue to its log file', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: { ...BASE_CONFIG, pipeline: { steps: [{ name: 'build', command: ['echo ok'] }] } },
+  });
+  assert.equal(sb.run(['7']).code, 0);
+
+  const r = sb.run(['usage']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /^Logs:\n {2}#7 {2}\.factory\/logs\/issue-7\.log$/m);
+
+  const json = JSON.parse(sb.run(['usage', '--json']).stdout);
+  assert.deepEqual(json.logs, [{ issue: 7, path: '.factory/logs/issue-7.log', exists: true }]);
 });

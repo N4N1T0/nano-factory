@@ -18,6 +18,7 @@ import { applyScope, readArtifactOrLog, readVerdict, writeContext } from './arti
 import { binCommand } from './bin.js';
 import { createWorktree, git, removeWorktree, snapshotTree } from './git.js';
 import { harness } from './harnesses/index.js';
+import { say } from './log.js';
 import { branchFor, prContext, resolveReviewers } from './pr.js';
 import { spawnStream } from './stream.js';
 import { appendUsage, NO_USAGE, usagePath } from './usage.js';
@@ -36,7 +37,7 @@ const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
 
 // The reason is written by an agent that reads the issue: without this it could rewrite
 // the terminal or put several lines into the summary and the comment.
-function oneLine(text) {
+export function oneLine(text) {
   return text.split('\n')[0].replace(CONTROL_CHARS, '');
 }
 
@@ -51,11 +52,11 @@ function openStreamDump(execDir, stepName) {
 }
 
 // Usage is for the operator: if it cannot be written, the step carries on without it.
-function recordUsage(execDir, record, prefix) {
+function recordUsage(execDir, record, prefix, number) {
   try {
     appendUsage(execDir, record);
   } catch (err) {
-    process.stdout.write(`${prefix} usage not recorded in ${usagePath(execDir)}: ${err.message}\n`);
+    say(number, `${prefix} usage not recorded in ${usagePath(execDir)}: ${err.message}`);
   }
 }
 
@@ -200,7 +201,7 @@ async function runAgentStep(
             ? line
             : null;
         if (formatted === null) return; // the formatter hides the line
-        process.stdout.write(`${prefix} ${formatted}\n`);
+        say(number, `${prefix} ${formatted}`);
       },
     });
   } finally {
@@ -235,7 +236,7 @@ async function runAgentStep(
     return { verdict: 'fail', log: `step "${step.name}" did not write "${step.name}.json"` };
   }
   if (step.scope && verdict.verdict === 'pass') {
-    const scopeCheck = { step: step.name, from: step.scope, dir: wd, baselineTree, prefix };
+    const scopeCheck = { step: step.name, from: step.scope, dir: wd, baselineTree, prefix, number };
     const outOfScope = applyScope(execDir, scopeCheck);
     if (outOfScope) return outOfScope;
   }
@@ -304,6 +305,9 @@ export async function processIssue(config, issue) {
   const maxIterations = config.pipeline.max_iterations;
   let stepIndex = 0;
   let loopBacks = 0; // on_fail loop-backs counted per issue, not per step
+  let stepsRun = 0;
+  let costUsd = null; // stays null until some step reports a cost
+  const stats = () => ({ steps: stepsRun, loopBacks, costUsd });
 
   while (stepIndex < steps.length) {
     const step = steps[stepIndex];
@@ -314,7 +318,7 @@ export async function processIssue(config, issue) {
     writeContext(execDir, issue, step, config.base, prBlock);
 
     const prefix = `#${number} [${step.name}]`;
-    process.stdout.write(`${prefix} start\n`);
+    say(number, `${prefix} start`);
     const started = Date.now();
     const report = {};
     let result;
@@ -351,14 +355,16 @@ export async function processIssue(config, issue) {
         at: new Date().toISOString(),
       },
       prefix,
+      number,
     );
+    stepsRun++;
+    if (typeof report.usage?.cost_usd === 'number')
+      costUsd = (costUsd ?? 0) + report.usage.cost_usd;
     const reason = oneLine(result.reason ?? result.log ?? '');
     const evidenceNote = result.evidence
       ? ` (evidence: ${oneLine(result.evidence.join('; '))})`
       : '';
-    process.stdout.write(
-      `${prefix} ${result.verdict}${evidenceNote}${reason ? `: ${reason}` : ''}\n`,
-    );
+    say(number, `${prefix} ${result.verdict}${evidenceNote}${reason ? `: ${reason}` : ''}`);
 
     if (result.verdict === 'pass') {
       stepIndex++;
@@ -373,6 +379,7 @@ export async function processIssue(config, issue) {
           worktreeDir: wtd,
           execDir,
           keepWorktree: true,
+          stats: stats(),
         };
       }
     }
@@ -389,6 +396,7 @@ export async function processIssue(config, issue) {
           worktreeDir: wtd,
           execDir,
           keepWorktree: true,
+          stats: stats(),
         };
       }
       loopBacks++;
@@ -402,14 +410,16 @@ export async function processIssue(config, issue) {
       worktreeDir: wtd,
       execDir,
       keepWorktree: true,
+      stats: stats(),
       timedOut: result.timedOut,
+      reason: reason || undefined,
     };
   }
 
   // All steps passed.
   if (!steps.some((s) => s.pr)) {
     removeWorktree(wtd);
-    return { outcome: 'review', worktreeDir: wtd, execDir, keepWorktree: false };
+    return { outcome: 'review', worktreeDir: wtd, execDir, keepWorktree: false, stats: stats() };
   }
-  return { outcome: 'ship', worktreeDir: wtd, execDir, keepWorktree: false };
+  return { outcome: 'ship', worktreeDir: wtd, execDir, keepWorktree: false, stats: stats() };
 }

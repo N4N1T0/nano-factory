@@ -178,7 +178,7 @@ async function main(argv) {
     }
     try {
       // Manual: works even if `cleanup.enabled` is false; uses the sub-options from factory.yaml.
-      runCleanup(loadConfig(cwd), { cwd, dryRun: flags.has('dry-run') });
+      runCleanup(loadConfig(cwd), { cwd, dryRun: flags.has('dry-run'), stale: true });
       return 0;
     } catch (err) {
       console.error(process.env.FACTORY_DEBUG ? err.stack : err.message);

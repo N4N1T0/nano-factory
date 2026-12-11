@@ -1,11 +1,13 @@
+import { resolve } from 'node:path';
 import { readShip } from './artifacts.js';
 import { removeWorktree } from './git.js';
 import { gh, ghJson, transicion } from './github.js';
+import { InterruptedError, stopRequested } from './interrupt.js';
 import { configuredLabels } from './labels.js';
 import { acquireLock, releaseLock } from './lock.js';
 import { endRunLog, say, startRunLog, summaryLine } from './log.js';
-import { oneLine, processIssue } from './pipeline.js';
-import { openPr, prOpen, resolveReviewers, validateShip } from './pr.js';
+import { oneLine, processIssue, worktreeDirPath } from './pipeline.js';
+import { branchFor, openPr, prOpen, resolveReviewers, validateShip } from './pr.js';
 
 export function labelNames(config) {
   return configuredLabels(config);
@@ -74,6 +76,8 @@ export function separatorLine(issue) {
 // Cycle of an issue: lock, claim, rejection if there is an open PR without force, pipeline and publication or finalization.
 export async function executeIssue(config, issue, { force = false } = {}) {
   const number = issue.number;
+  // A stop was requested before this issue was claimed: nothing to undo.
+  if (stopRequested()) return { result: { outcome: 'interrupted' }, issue };
   acquireLock(config.workdir, number);
   const started = Date.now();
   startRunLog(config.workdir, number);
@@ -96,6 +100,11 @@ export async function executeIssue(config, issue, { force = false } = {}) {
     try {
       result = await processIssue(config, issue);
     } catch (err) {
+      if (err instanceof InterruptedError) {
+        const done = recoverInterrupted(config, number);
+        announce(number, done.result, started);
+        return { ...done, issue };
+      }
       result = { outcome: 'failed', log: [err.message, err.log].filter(Boolean).join('\n') };
     }
 
@@ -112,6 +121,15 @@ export async function executeIssue(config, issue, { force = false } = {}) {
     endRunLog(number);
     releaseLock(config.workdir, number);
   }
+}
+
+// A stop signal arrived before the pipeline reached `ship`: the issue goes back to `factory-ready`
+// and its worktree and local branch are deleted, so the next run starts clean.
+function recoverInterrupted(config, number) {
+  const { in_progress, ready } = config.labels;
+  removeWorktree(worktreeDirPath(resolve(config.workdir), number), branchFor(number));
+  transicion(config, number, { remove: [in_progress], poner: [ready] });
+  return { result: { outcome: 'interrupted' } };
 }
 
 // Prints (and logs) the end-of-issue summary line.

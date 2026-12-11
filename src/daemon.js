@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { runCleanup } from './cleanup.js';
 import { preflight, printChecks } from './doctor.js';
 import { ghJson, labelActorCanWrite, listByLabel, listReady, transicion } from './github.js';
+import { requestStop, stopRequested } from './interrupt.js';
 import { ensureLabels } from './labels.js';
 import { lockFile, pidAlive } from './lock.js';
 import { commentIssue, executeIssue } from './run.js';
@@ -170,15 +171,33 @@ export async function runDaemon(config, { cwd = process.cwd() } = {}) {
   );
 
   let busy = false;
+  let current = Promise.resolve(); // the tick in flight
   let ultimaLimpieza = null; // null: never; the first time the daemon is free
 
+  // SIGINT/SIGTERM: kills the running step, lets the issue in flight go back to `factory-ready`
+  // (see `executeIssue`) and exits once it has. A second signal exits at once.
+  const onSignal = async (signal) => {
+    if (stopRequested()) process.exit(1);
+    console.log(
+      `[daemon] ${signal} received: stopping and returning the issue in flight to ready.`,
+    );
+    requestStop();
+    await current;
+    process.exit(0);
+  };
+  process.on('SIGINT', () => onSignal('SIGINT'));
+  process.on('SIGTERM', () => onSignal('SIGTERM'));
+
   const tick = async () => {
-    if (busy) return;
+    if (busy || stopRequested()) return;
     busy = true;
     try {
-      await procesarUno(config, cwd);
+      const run = procesarUno(config, cwd);
+      current = run.catch(() => {}); // the error is handled below; the signal only waits
+      await run;
       // Cleanup only when the daemon is free, at most once per interval.
       const toca =
+        !stopRequested() &&
         config.cleanup.enabled &&
         (ultimaLimpieza === null ||
           Date.now() - ultimaLimpieza >= config.cleanup.interval_minutes * 60 * 1000);

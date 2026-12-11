@@ -69,7 +69,7 @@ export function summaryLine({
       ? pr?.url
         ? `PR ${pr.url}`
         : 'no PR'
-      : `${outcome === 'needs_info' ? 'needs info' : 'failed'}${reason ? `: ${reason}` : ''}`;
+      : `${{ needs_info: 'needs info', interrupted: 'interrupted, back to ready' }[outcome] ?? 'failed'}${reason ? `: ${reason}` : ''}`;
   return `#${number} summary: ${steps} steps, ${loopBacks} loop-backs, ${seconds(durationMs)}, ${cost}, ${end}`;
 }
 

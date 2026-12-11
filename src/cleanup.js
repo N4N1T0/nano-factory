@@ -1,13 +1,16 @@
 // Cleanup of worktrees and branches of issues whose PR is already merged (`cleanup` in factory.yaml).
 // Only touches `factory/issue-N` branches with a PR merged at least `after_hours` ago.
 // A PR closed without merging, a worktree from a failure or an issue in progress is not touched.
+// With `stale` (manual `factory cleanup`), an issue left in `factory-in-progress` by a dead run goes back
+// to `factory-ready` and its worktree and local branch are deleted.
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ghJson } from './github.js';
+import { removeWorktree } from './git.js';
+import { ghJson, listByLabel, transicion } from './github.js';
 import { lockFile, pidAlive } from './lock.js';
-import { branchFor } from './pr.js';
+import { branchFor, prOpen } from './pr.js';
 
 const BRANCH = /^factory\/issue-(\d+)$/;
 const WORKTREE = /^issue-(\d+)$/;
@@ -68,26 +71,93 @@ function prMerged(config, number) {
   );
 }
 
-// Runs one cleanup pass. `dryRun` only lists what it would do.
+// Is there a live process holding the issue's lock?
+function lockAlive(workdir, number) {
+  const lock = lockFile(workdir, number);
+  if (!existsSync(lock)) return false;
+  const pid = Number((readFileSync(lock, 'utf8') || '').trim() || '0');
+  return pid > 0 && pidAlive(pid);
+}
+
+// Issues in `factory-in-progress` whose run is dead: no live lock and no open PR.
+function staleIssues(config, workdir, log, prefix) {
+  const stale = [];
+  for (const { number } of listByLabel(config, config.labels.in_progress)) {
+    if (lockAlive(workdir, number)) continue;
+    const open = prOpen(config, number);
+    if (open) {
+      log(
+        `${prefix} #${number}: ${config.labels.in_progress} but has an open PR (${open.url}): left alone`,
+      );
+      continue;
+    }
+    stale.push(number);
+  }
+  return stale;
+}
+
+// Returns each stale issue to `factory-ready` and deletes its worktree and local branch.
+function recoverStale(config, number, inv, { opts, cwd, dryRun, log, prefix, hechos }) {
+  const { in_progress, ready } = config.labels;
+  const wt = inv.worktrees.get(number);
+  const branch = branchFor(number);
+  const hasBranch = inv.local.has(branch);
+  const doWorktree = opts.worktrees && wt;
+  const doBranch = opts.local_branches && hasBranch;
+  log(
+    `${prefix} #${number}: stale ${in_progress}, ${dryRun ? 'would return' : 'returning'} it to ${ready}`,
+  );
+  if (dryRun) {
+    if (doWorktree) log(`${prefix} #${number}: would delete worktree ${wt}`);
+    if (doBranch) log(`${prefix} #${number}: would delete local branch ${branch}`);
+  } else {
+    // removeWorktree deletes the branch too (best effort); without `local_branches` it is kept.
+    if (doWorktree) removeWorktree(wt, doBranch ? branch : undefined);
+    if (doBranch && !doWorktree) git(['branch', '-D', branch], cwd);
+    transicion(config, number, { remove: [in_progress], poner: [ready] });
+    if (doWorktree) log(`${prefix} #${number}: worktree deleted`);
+    if (doBranch) log(`${prefix} #${number}: local branch ${branch} deleted`);
+  }
+  hechos.staleIssues++;
+  if (doWorktree) hechos.worktrees++;
+  if (doBranch) hechos.localBranches++;
+}
+
+// Runs one cleanup pass. `dryRun` only lists what it would do. `stale` also recovers the issues
+// left in `factory-in-progress` by a run that is no longer alive.
 export function runCleanup(
   config,
-  { cwd, dryRun = false, log = (l) => process.stdout.write(`${l}\n`) },
+  { cwd, dryRun = false, stale = false, log = (l) => process.stdout.write(`${l}\n`) },
 ) {
   const opts = config.cleanup;
   const workdir = resolve(cwd, config.workdir);
   const inv = inventario(config, cwd);
-  const hechos = { worktrees: 0, localBranches: 0, remoteBranches: 0 };
+  const hechos = { worktrees: 0, localBranches: 0, remoteBranches: 0, staleIssues: 0 };
   const prefix = dryRun ? '[cleanup dry-run]' : '[cleanup]';
 
+  // Stale issues first: the merged-PR pass below skips them.
+  const recovered = new Set();
+  if (stale) {
+    try {
+      for (const number of staleIssues(config, workdir, log, prefix)) {
+        try {
+          recoverStale(config, number, inv, { opts, cwd, dryRun, log, prefix, hechos });
+          recovered.add(number);
+        } catch (err) {
+          log(`${prefix} #${number}: error: ${err.message}`);
+        }
+      }
+    } catch (err) {
+      log(`${prefix} could not list stale issues: ${err.message}`);
+    }
+  }
+
   for (const number of inv.numbers) {
+    if (recovered.has(number)) continue;
     const branch = branchFor(number);
     try {
       // An issue in progress has its lock alive: nothing of it is touched.
-      const lock = lockFile(workdir, number);
-      if (existsSync(lock)) {
-        const pid = Number((readFileSync(lock, 'utf8') || '').trim() || '0');
-        if (pid > 0 && pidAlive(pid)) continue;
-      }
+      if (lockAlive(workdir, number)) continue;
 
       const pr = prMerged(config, number);
       if (!pr) continue; // without a merged PR there is nothing to clean
@@ -135,7 +205,9 @@ export function runCleanup(
     }
   }
 
-  const summary = `worktrees ${hechos.worktrees}, local branches ${hechos.localBranches}, remote branches ${hechos.remoteBranches}`;
-  log(`${prefix} summary: ${inv.numbers.length ? summary : 'nothing to clean'}`);
+  const summary = `worktrees ${hechos.worktrees}, local branches ${hechos.localBranches}, remote branches ${hechos.remoteBranches}${hechos.staleIssues ? `, stale issues ${hechos.staleIssues}` : ''}`;
+  log(
+    `${prefix} summary: ${inv.numbers.length || hechos.staleIssues ? summary : 'nothing to clean'}`,
+  );
   return hechos;
 }

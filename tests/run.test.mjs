@@ -1648,5 +1648,5 @@ test('output.separator also goes to the issue log', (t) => {
   });
 
   assert.equal(sb.run(['7']).code, 0);
-  assert.match(issueLog(sb, 7), /^â”€â”€ #7 Fix login â”€/m);
+  assert.match(issueLog(sb, 7), /^\u2500\u2500 #7 Fix login \u2500/m);
 });

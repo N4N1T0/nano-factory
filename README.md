@@ -110,6 +110,12 @@ Mentions are quoted: in YAML an unquoted value cannot start with `@`. Agents are
 
 Other keys: `workdir` (default `.factory/work`); `harness_command` (the command template, required with `harness: custom`); `labels` (rename any of the five labels); `pipeline.step_timeout_minutes` (default 30) and per-step `timeout_minutes`; and `cleanup` (see [Clean-up](#clean-up)). `output` takes booleans only (`on`/`off` are rejected); artifacts keep the full agent stream whatever `verbose` says.
 
+### Evidence on `pass`
+
+An agent artifact (`review.json`, `implement.json`, ...) may carry `evidence`: a short list of what the agent verified (files read, commands run). The step log prints it next to the verdict: `#7 [review] pass (evidence: ran npm test; read src/a.js)`.
+
+Add `require_evidence: true` to an `agent` step to make it mandatory. A `pass` with `evidence` missing or empty becomes a `fail` with reason `missing evidence`, goes back through `on_fail` and counts toward `max_iterations`. Without the flag, a `pass` without evidence is accepted as before.
+
 ## Clean-up
 
 On success the worktree is deleted; the `factory/issue-N` branch stays on origin for the PR. On failure the worktree is kept so you can inspect it. Execution directories are never touched.

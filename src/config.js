@@ -72,6 +72,7 @@ const STEP_KEYS = [
   'read_only',
   'scope',
   'needs_info',
+  'require_evidence',
 ];
 const PR_KEYS = ['template', 'draft', 'reviewers'];
 
@@ -326,7 +327,7 @@ function normalizePipeline(raw, problems) {
     if (s.pr === true && type === 'command')
       problems.push(`${label}: \`pr: true\` is only valid in an \`agent\` step`);
 
-    for (const key of ['read_only', 'needs_info']) {
+    for (const key of ['read_only', 'needs_info', 'require_evidence']) {
       if (s[key] !== undefined && typeof s[key] !== 'boolean')
         problems.push(`${label}: \`${key}\` must be true or false`);
       if (s[key] === true && type === 'command')
@@ -349,6 +350,7 @@ function normalizePipeline(raw, problems) {
       pr: s.pr === true,
       read_only: s.read_only === true,
       needs_info: s.needs_info === true,
+      require_evidence: s.require_evidence === true,
       scope: s.scope ?? null,
     });
   });

@@ -26,3 +26,4 @@ Write `review.json` with a `verdict`:
 Scope: `research.json` lists in `files` the files the issue may touch. If the diff touches others, give `fail` and name them in `reason`. The factory also checks this in code after your step: a file outside `files` makes review fail even if you write `pass`.
 
 If the verdict is not `pass`, add `reason`: one sentence with the reason. It appears in the factory log.
+Add `evidence`: a short list of what you verified (files read, commands run and their result). The factory prints it next to the verdict.

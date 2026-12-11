@@ -4,6 +4,7 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
+import { registerKiller } from './interrupt.js';
 
 export class StepTimeoutError extends Error {
   constructor(step) {
@@ -35,6 +36,7 @@ export function spawnStream({
     let stderr = '';
     let timedOut = false;
     let timer = null;
+    let settled = false; // a timeout or a stop already resolved the promise
 
     const killTimer = () => {
       if (timer) {
@@ -81,43 +83,61 @@ export function spawnStream({
     child.stderr.on('data', (c) => onData('stderr', c));
 
     child.on('error', (err) => {
+      unregister();
       killTimer();
       flush();
       resolve({ code: -1, stdout, stderr, timedOut, error: err });
     });
 
     child.on('close', (code) => {
+      unregister();
       killTimer();
       flush();
       resolve({ code, stdout, stderr, timedOut });
     });
 
+    // Kills the child and everything it started. Used by the timeout and by a stop request.
+    const killTree = () => {
+      // On Windows, killing the shell does not kill its children, and a child with the
+      // worktree as working directory blocks its deletion: the whole tree is killed with taskkill.
+      if (process.platform === 'win32' && child.pid) {
+        spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+      } else if (child.pid) {
+        // Process group (see spawn): a negative PID kills the leader and all its children.
+        try {
+          process.kill(-child.pid, 'SIGKILL');
+        } catch {
+          // the group no longer exists
+        }
+      }
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // best effort
+      }
+      // With shell, killing the shell does not kill its children, which may keep the pipes
+      // open: they are closed here so the process does not wait for an orphaned child.
+      // 'close' is not awaited: the step is already over.
+      child.stdout.destroy();
+      child.stderr.destroy();
+      flush();
+    };
+
+    const unregister = registerKiller(() => {
+      if (settled) return;
+      settled = true;
+      killTimer();
+      killTree();
+      unregister();
+      resolve({ code: null, stdout, stderr, timedOut: false, interrupted: true });
+    });
+
     if (timeoutMs && timeoutMs > 0) {
       timer = setTimeout(() => {
         timedOut = true;
-        // On Windows, killing the shell does not kill its children, and a child with the
-        // worktree as working directory blocks its deletion: the whole tree is killed with taskkill.
-        if (process.platform === 'win32' && child.pid) {
-          spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
-        } else if (child.pid) {
-          // Process group (see spawn): a negative PID kills the leader and all its children.
-          try {
-            process.kill(-child.pid, 'SIGKILL');
-          } catch {
-            // the group no longer exists
-          }
-        }
-        try {
-          child.kill('SIGKILL');
-        } catch {
-          // best effort
-        }
-        // With shell, killing the shell does not kill its children, which may keep the pipes
-        // open: they are closed here so the process does not wait for an orphaned child.
-        // 'close' is not awaited, and the step already counts as failed.
-        child.stdout.destroy();
-        child.stderr.destroy();
-        flush();
+        settled = true;
+        unregister();
+        killTree();
         resolve({ code: null, stdout, stderr, timedOut: true });
       }, timeoutMs);
     }

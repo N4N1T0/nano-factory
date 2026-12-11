@@ -3,7 +3,6 @@
 // `command` steps run in the system shell. `agent` steps are launched through the
 // harness adapter (spawn without a shell).
 
-import { spawnSync } from 'node:child_process';
 import {
   closeSync,
   existsSync,
@@ -18,6 +17,7 @@ import { applyScope, readArtifactOrLog, readVerdict, writeContext } from './arti
 import { binCommand } from './bin.js';
 import { createWorktree, git, removeWorktree, snapshotTree } from './git.js';
 import { harness } from './harnesses/index.js';
+import { InterruptedError, throwIfStopping } from './interrupt.js';
 import { say } from './log.js';
 import { branchFor, prContext, resolveReviewers } from './pr.js';
 import { spawnStream } from './stream.js';
@@ -78,28 +78,22 @@ function joinPath(...parts) {
   return resolve(...parts);
 }
 
-function runShellCommand(command, { cwd, env, timeoutMs }) {
-  const r = spawnSync(command, [], {
-    shell: true,
-    cwd,
-    env,
-    encoding: 'utf8',
-    timeout: timeoutMs,
-    maxBuffer: 64 * 1024 * 1024,
-  });
+// Async (not spawnSync) so that a stop signal can kill the command while it runs.
+async function runShellCommand(command, { cwd, env, timeoutMs }) {
+  const r = await spawnStream({ cmd: command, shell: true, cwd, env, timeoutMs });
+  if (r.interrupted) throw new InterruptedError();
   return {
-    code: r.status === null ? -1 : r.status,
-    stdout: r.stdout || '',
-    stderr: r.stderr || '',
-    timedOut: r.status === null && !!r.signal,
-    signal: r.signal,
+    code: r.code === null ? -1 : r.code,
+    stdout: r.stdout,
+    stderr: r.stderr,
+    timedOut: r.timedOut,
   };
 }
 
-function runCommandStep(step, { worktree: wd, execDir, env }) {
+async function runCommandStep(step, { worktree: wd, execDir, env }) {
   const lines = [];
   for (const command of step.command) {
-    const r = runShellCommand(command, {
+    const r = await runShellCommand(command, {
       cwd: wd,
       env,
       timeoutMs: step.timeout_minutes * 60 * 1000,
@@ -208,6 +202,8 @@ async function runAgentStep(
     if (raw !== null) closeSync(raw);
   }
 
+  if (r.interrupted) throw new InterruptedError();
+
   if (report) report.usage = !r.timedOut ? adapter.usage(r.stdout) : null;
 
   if (r.timedOut) {
@@ -252,6 +248,7 @@ export async function processIssue(config, issue) {
   const wtd = worktreeDirPath(workdir, number);
   const execDir = execDirPath(workdir, number);
   mkdirSync(execDir, { recursive: true });
+  throwIfStopping();
 
   const env = {
     ...process.env,
@@ -280,7 +277,7 @@ export async function processIssue(config, issue) {
   // 2. Setup.
   const setupLog = [];
   for (const command of config.pipeline.setup) {
-    const r = runShellCommand(command, {
+    const r = await runShellCommand(command, {
       cwd: wtd,
       env,
       timeoutMs: config.pipeline.step_timeout_minutes * 60 * 1000,
@@ -311,6 +308,7 @@ export async function processIssue(config, issue) {
 
   while (stepIndex < steps.length) {
     const step = steps[stepIndex];
+    throwIfStopping();
 
     const prBlock = step.pr
       ? prContext(config, issue, resolveReviewers(config, { base: config.base }))
@@ -323,7 +321,7 @@ export async function processIssue(config, issue) {
     const report = {};
     let result;
     if (step.type === 'command') {
-      result = runCommandStep(step, { worktree: wtd, execDir, env });
+      result = await runCommandStep(step, { worktree: wtd, execDir, env });
     } else {
       result = await runAgentStep(step, {
         worktree: wtd,

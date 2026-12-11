@@ -3,6 +3,7 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { git, snapshotTree } from './git.js';
+import { say } from './log.js';
 
 // Directories (stream/ with the raw dump) are not artifacts and are not part of the context.
 function previousArtifacts(execDir) {
@@ -117,12 +118,10 @@ function outsideScope(dir, baselineTree, files) {
 
 // Checks that the worktree diff only touches the `files` listed in <from>.json. If not, rewrites
 // <step>.json with verdict fail and returns that verdict; null if everything is in scope (or there is no list).
-export function applyScope(execDir, { step, from, dir, baselineTree, prefix }) {
+export function applyScope(execDir, { step, from, dir, baselineTree, prefix, number }) {
   const files = readScope(execDir, from);
   if (!files) {
-    process.stdout.write(
-      `${prefix} warning: ${from}.json has no "files"; the diff scope is not checked\n`,
-    );
+    say(number, `${prefix} warning: ${from}.json has no "files"; the diff scope is not checked`);
     return null;
   }
   const extra = outsideScope(dir, baselineTree, files);

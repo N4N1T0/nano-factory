@@ -163,6 +163,13 @@ export function formatUsage(summary) {
       summary.maxIterationsReached.map((n) => `#${n}`).join(', ') || 'none'
     }`,
     '',
+    ...(summary.logs?.length
+      ? [
+          'Logs:',
+          ...summary.logs.map((l) => `  #${l.issue}  ${l.exists ? l.path : `${l.path} (missing)`}`),
+          '',
+        ]
+      : []),
     'Cost is an estimate reported by the harness, not a bill.',
   ].join('\n');
 }

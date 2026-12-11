@@ -1558,3 +1558,95 @@ test('evidence: require_evidence is rejected on a command step', (t) => {
   assert.notEqual(r.code, 0);
   assert.match(r.stderr + r.stdout, /`require_evidence: true` is only valid in an `agent` step/);
 });
+
+// Durable per-issue log and end-of-issue summary.
+function issueLog(sb, number) {
+  const file = join(sb.repo, '.factory/logs', `issue-${number}.log`);
+  return existsSync(file) ? readFileSync(file, 'utf8') : null;
+}
+
+const OK_PIPELINE = { steps: [{ name: 'build', command: ['echo ok'] }] };
+
+test('a processed issue leaves .factory/logs/issue-N.log with the live lines and a summary', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: { ...BASE_CONFIG, pipeline: OK_PIPELINE },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+
+  const log = issueLog(sb, 7);
+  assert.ok(log, 'expected .factory/logs/issue-7.log');
+  assert.match(log, /^═══ run \d{4}-\d{2}-\d{2}T[\d:.]+Z ═══$/m);
+  assert.match(log, /^#7 \[build\] start$/m);
+  assert.match(log, /^#7 \[build\] pass$/m);
+  assert.match(log, /^#7 summary: 1 steps, 0 loop-backs, \d+\.\ds, cost n\/a, no PR$/m);
+  // the live output carries the same summary line
+  assert.match(r.stdout, /^#7 summary: 1 steps, 0 loop-backs, \d+\.\ds, cost n\/a, no PR$/m);
+});
+
+test('a failed issue ends with a summary line carrying the reason', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: { steps: [{ name: 'build', command: ['exit 3'] }] },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(
+    r.stdout,
+    /^#7 summary: 1 steps, 0 loop-backs, .*, failed: "exit 3" exited with code 3$/m,
+  );
+  assert.match(issueLog(sb, 7), /^#7 summary: .*failed: /m);
+});
+
+test('a re-run of the same issue appends to its log with a run separator', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: { ...BASE_CONFIG, pipeline: OK_PIPELINE },
+  });
+
+  assert.equal(sb.run(['7']).code, 0);
+  const first = issueLog(sb, 7);
+  assert.equal(sb.run(['7']).code, 0);
+  const second = issueLog(sb, 7);
+
+  assert.ok(second.startsWith(first), 'the first run must stay at the start of the log');
+  assert.equal(second.match(/^═══ run /gm).length, 2);
+  assert.equal(second.match(/^#7 summary:/gm).length, 2);
+});
+
+test('a needs_info issue ends with a summary line saying so', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: { steps: [{ name: 'triage', agent: 'triage', needs_info: true }] },
+    },
+    claude: { triage: { verdict: 'needs_info', reason: 'which browser?' } },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /^#7 summary: 1 steps, 0 loop-backs, .*, needs info: .+$/m);
+  assert.match(issueLog(sb, 7), /^#7 summary: .*needs info/m);
+});
+
+test('output.separator also goes to the issue log', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'Fix login', body: 'B' } },
+    files: FILES,
+    config: { ...BASE_CONFIG, output: { separator: true }, pipeline: OK_PIPELINE },
+  });
+
+  assert.equal(sb.run(['7']).code, 0);
+  assert.match(issueLog(sb, 7), /^\u2500\u2500 #7 Fix login \u2500/m);
+});

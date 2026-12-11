@@ -3,7 +3,8 @@ import { removeWorktree } from './git.js';
 import { gh, ghJson, transicion } from './github.js';
 import { configuredLabels } from './labels.js';
 import { acquireLock, releaseLock } from './lock.js';
-import { processIssue } from './pipeline.js';
+import { endRunLog, say, startRunLog, summaryLine } from './log.js';
+import { oneLine, processIssue } from './pipeline.js';
 import { openPr, prOpen, resolveReviewers, validateShip } from './pr.js';
 
 export function labelNames(config) {
@@ -73,8 +74,10 @@ export function separatorLine(issue) {
 // Cycle of an issue: lock, claim, rejection if there is an open PR without force, pipeline and publication or finalization.
 export async function executeIssue(config, issue, { force = false } = {}) {
   const number = issue.number;
-  if (config.output.separator) process.stdout.write(`${separatorLine(issue)}\n`);
   acquireLock(config.workdir, number);
+  const started = Date.now();
+  startRunLog(config.workdir, number);
+  if (config.output.separator) say(number, separatorLine(issue));
 
   try {
     claimIssue(config, number);
@@ -84,6 +87,8 @@ export async function executeIssue(config, issue, { force = false } = {}) {
       finish(config, number, { outcome: 'failed', log: `PR already open: ${open.url}` });
       const body = `Issue #${number} already has an open PR: ${open.url}\n\nUse \`factory ${number} --force\` to update it.`;
       commentIssue(config, number, body);
+      const early = { outcome: 'failed', log: `PR already open: ${open.url}` };
+      announce(number, early, started);
       return { result: { outcome: 'failed' }, issue };
     }
 
@@ -94,15 +99,37 @@ export async function executeIssue(config, issue, { force = false } = {}) {
       result = { outcome: 'failed', log: [err.message, err.log].filter(Boolean).join('\n') };
     }
 
+    let done;
     if (result.outcome === 'ship') {
-      return publicarPR(config, issue, result, { force });
+      done = publicarPR(config, issue, result, { force });
+    } else {
+      finish(config, number, result);
+      done = { result, issue };
     }
-
-    finish(config, number, result);
-    return { result, issue };
+    announce(number, { ...result, ...done.result }, started);
+    return done;
   } finally {
+    endRunLog(number);
     releaseLock(config.workdir, number);
   }
+}
+
+// Prints (and logs) the end-of-issue summary line.
+function announce(number, result, started) {
+  const { steps, loopBacks, costUsd } = result.stats ?? {};
+  say(
+    number,
+    summaryLine({
+      number,
+      outcome: result.outcome,
+      steps,
+      loopBacks,
+      durationMs: Date.now() - started,
+      costUsd,
+      pr: result.pr,
+      reason: result.reason ?? oneLine(result.log ?? ''),
+    }),
+  );
 }
 
 // Validates ship.json and publishes the PR (commit, push, gh pr create).
@@ -119,7 +146,10 @@ function publicarPR(config, issue, result, { force }) {
       number,
       `The ship step did not write ship.json in the execution directory.`,
     );
-    return { result: { outcome: 'failed' }, issue };
+    return {
+      result: { outcome: 'failed', log: `the ship step did not write ${read.ausente}` },
+      issue,
+    };
   }
   if (read.invalid) {
     finish(config, number, {
@@ -127,7 +157,10 @@ function publicarPR(config, issue, result, { force }) {
       log: `ship.json is not valid JSON: ${read.invalid}`,
     });
     commentIssue(config, number, `ship.json is not valid JSON: ${read.invalid}`);
-    return { result: { outcome: 'failed' }, issue };
+    return {
+      result: { outcome: 'failed', log: `ship.json is not valid JSON: ${read.invalid}` },
+      issue,
+    };
   }
   const { ship } = read;
 
@@ -136,7 +169,7 @@ function publicarPR(config, issue, result, { force }) {
   if (problems.length) {
     finish(config, number, { outcome: 'failed', log: problems.join('\n') });
     commentIssue(config, number, `ship.json is not valid:\n- ${problems.join('\n- ')}`);
-    return { result: { outcome: 'failed' }, issue };
+    return { result: { outcome: 'failed', log: problems.join('\n') }, issue };
   }
 
   let pr;
@@ -145,7 +178,7 @@ function publicarPR(config, issue, result, { force }) {
   } catch (err) {
     finish(config, number, { outcome: 'failed', log: err.message });
     commentIssue(config, number, `Could not publish the PR: ${err.message}`);
-    return { result: { outcome: 'failed' }, issue };
+    return { result: { outcome: 'failed', log: err.message }, issue };
   }
 
   // Success: deletes the local worktree, keeps the execution directory.

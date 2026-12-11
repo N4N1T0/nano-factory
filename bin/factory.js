@@ -8,6 +8,7 @@ import { listDaemons, runDaemon, startDaemon, stopDaemon } from '../src/daemon.j
 import { dryRun } from '../src/dry.js';
 import { init } from '../src/init.js';
 import { labelsCommand } from '../src/labels.js';
+import { logsFor } from '../src/log.js';
 import { runManual } from '../src/run.js';
 import { update, version } from '../src/update.js';
 import { formatUsage, readUsage, summarise } from '../src/usage.js';
@@ -219,6 +220,7 @@ async function main(argv) {
           (since === undefined || Date.parse(r.at) >= Date.parse(since)),
       );
       const summary = summarise(records, config.pipeline.max_iterations);
+      summary.logs = logsFor(records, workdir, cwd);
       console.log(flags.has('json') ? JSON.stringify(summary, null, 2) : formatUsage(summary));
       return 0;
     } catch (err) {

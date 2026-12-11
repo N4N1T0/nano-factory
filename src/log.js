@@ -25,7 +25,7 @@ function append(file, text) {
 }
 
 // Begins a run of the issue: appends a separator (a re-run appends, never truncates).
-export function startRunLog(workdir, number, now = new Date()) {
+export function startRunLog(workdir, number) {
   const file = logPath(workdir, number);
   try {
     mkdirSync(logDir(workdir), { recursive: true });
@@ -33,7 +33,7 @@ export function startRunLog(workdir, number, now = new Date()) {
     // best effort
   }
   const populated = existsSync(file) && statSync(file).size > 0;
-  append(file, `${populated ? '\n' : ''}═══ run ${now.toISOString()} ═══\n`);
+  append(file, `${populated ? '\n' : ''}═══ run ${new Date().toISOString()} ═══\n`);
   open.set(number, file);
 }
 

@@ -259,6 +259,7 @@ factory/
 │   ├── pipeline.js         (processIssue: worktree, step loop, on_fail, context, verdicts)
 │   ├── stream.js           (spawn with live output and a per-harness formatter)
 │   ├── daemon.js           (start, stop and list with the daemon index; start-up: ensureLabels and recovery; runLoop with setInterval and busy flag)
+│   ├── log.js              (durable per-issue log `.factory/logs/issue-N.log`, `say`, end-of-issue summary line, log paths for `factory usage`; ticket #130)
 │   ├── usage.js            (usage records: NO_USAGE, appendUsage, readUsage, summarise, formatUsage; §2 Usage)
 │   ├── cleanup.js          (runCleanup: worktrees and branches of issues with a merged PR; used by the daemon and `factory cleanup`)
 │   ├── pr.js               (validateReviewers, resolveReviewers, prContext, openPr: commit, push, gh pr create)

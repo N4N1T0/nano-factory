@@ -64,7 +64,7 @@ factory stop
 | `factory <number> --dry-run` | Shows the plan, template, mentions and preflight without changing anything. |
 | `factory labels [--dry-run]` | Creates any missing labels. |
 | `factory cleanup [--dry-run]` | Removes worktrees and `factory/issue-N` branches (local and on origin) of issues whose PR was merged at least `cleanup.after_hours` ago. Works even with `cleanup.enabled: false`. |
-| `factory usage [--issue <N>] [--since <date>] [--json]` | Prints totals by agent, by step and overall from every `usage.jsonl` under `.factory/work/executions/`: attempts, duration, tokens and estimated cost. Values the harness did not report show as "not available". `--issue` keeps one issue, `--since` keeps attempts from that ISO date on, `--json` prints the same totals as JSON. |
+| `factory usage [--issue <N>] [--since <date>] [--json]` | Prints totals by agent, by step and overall from every `usage.jsonl` under `.factory/work/executions/`: attempts, duration, tokens and estimated cost. Values the harness did not report show as "not available". `--issue` keeps one issue, `--since` keeps attempts from that ISO date on, `--json` prints the same totals as JSON. Also lists the log file of each issue (`.factory/logs/issue-N.log`, appended on every run; each run ends with a one-line `#N summary:`). |
 | `factory update [--dry-run]` | Updates the global install it runs from to the latest version on npm (`npm install -g --prefix <its prefix> nano-factory@latest`); does nothing if already on it. Running daemons keep the old version until restarted. `--dry-run` only shows what it would install. |
 | `factory --version` / `-v` | Prints the installed version. |
 | `factory help` | Prints the usage. |

@@ -74,10 +74,10 @@ export function separatorLine(issue) {
 // Cycle of an issue: lock, claim, rejection if there is an open PR without force, pipeline and publication or finalization.
 export async function executeIssue(config, issue, { force = false } = {}) {
   const number = issue.number;
-  if (config.output.separator) process.stdout.write(`${separatorLine(issue)}\n`);
   acquireLock(config.workdir, number);
   const started = Date.now();
   startRunLog(config.workdir, number);
+  if (config.output.separator) say(number, separatorLine(issue));
 
   try {
     claimIssue(config, number);

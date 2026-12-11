@@ -734,3 +734,11 @@ test('init in a configured repo does not detect or rewrite factory.yaml', (t) =>
   assert.equal(lee(sb, 'factory.yaml'), yaml);
   assert.doesNotMatch(r.stdout, /init: (setup|gates) <-/);
 });
+
+test('init git-ignores the per-issue logs under .factory/logs', (t) => {
+  const sb = sandbox(t, BASE);
+  const r = sb.run(['init', '--harness', 'claude', '--repo', 'acme/widgets', '--yes']);
+  assert.equal(r.code, 0, r.stderr);
+  // exits 0 only if git ignores the path
+  execFileSync('git', ['check-ignore', '-q', '.factory/logs/issue-7.log'], { cwd: sb.repo });
+});

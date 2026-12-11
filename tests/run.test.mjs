@@ -1622,3 +1622,31 @@ test('a re-run of the same issue appends to its log with a run separator', (t) =
   assert.equal(second.match(/^═══ run /gm).length, 2);
   assert.equal(second.match(/^#7 summary:/gm).length, 2);
 });
+
+test('a needs_info issue ends with a summary line saying so', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: { steps: [{ name: 'triage', agent: 'triage', needs_info: true }] },
+    },
+    claude: { triage: { verdict: 'needs_info', reason: 'which browser?' } },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /^#7 summary: 1 steps, 0 loop-backs, .*, needs info: .+$/m);
+  assert.match(issueLog(sb, 7), /^#7 summary: .*needs info/m);
+});
+
+test('output.separator also goes to the issue log', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'Fix login', body: 'B' } },
+    files: FILES,
+    config: { ...BASE_CONFIG, output: { separator: true }, pipeline: OK_PIPELINE },
+  });
+
+  assert.equal(sb.run(['7']).code, 0);
+  assert.match(issueLog(sb, 7), /^â”€â”€ #7 Fix login â”€/m);
+});

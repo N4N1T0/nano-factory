@@ -8,6 +8,7 @@ import {
   existsSync,
   mkdirSync,
   openSync,
+  readdirSync,
   unlinkSync,
   writeFileSync,
   writeSync,
@@ -47,6 +48,18 @@ const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
 // the terminal or put several lines into the summary and the comment.
 export function oneLine(text) {
   return text.split('\n')[0].replace(CONTROL_CHARS, '');
+}
+
+// Entries of a directory on one line, subfolders with a trailing slash.
+function listDir(dir) {
+  try {
+    const names = readdirSync(dir, { withFileTypes: true }).map((e) =>
+      e.isDirectory() ? `${e.name}/` : e.name,
+    );
+    return oneLine(names.sort().join(', ')) || 'nothing';
+  } catch (err) {
+    return `unreadable, ${err.code}`;
+  }
 }
 
 // The dump is for debugging: if the disk fails, the step carries on without it (null).
@@ -237,7 +250,10 @@ async function runAgentStep(
 
   const verdict = readVerdict(execDir, step.name);
   if (verdict === null) {
-    return { verdict: 'fail', log: `step "${step.name}" did not write "${step.name}.json"` };
+    return {
+      verdict: 'fail',
+      log: `step "${step.name}" did not write "${step.name}.json" (run directory holds: ${listDir(execDir)})`,
+    };
   }
   if (step.scope && verdict.verdict === 'pass') {
     const scopeCheck = { step: step.name, from: step.scope, dir: wd, baselineTree, prefix, number };

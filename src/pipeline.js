@@ -9,11 +9,12 @@ import {
   mkdirSync,
   openSync,
   readdirSync,
+  renameSync,
   unlinkSync,
   writeFileSync,
   writeSync,
 } from 'node:fs';
-import { basename, resolve } from 'node:path';
+import { basename, relative, resolve } from 'node:path';
 import {
   applyScope,
   readArtifactOrLog,
@@ -60,6 +61,27 @@ function listDir(dir) {
   } catch (err) {
     return `unreadable, ${err.code}`;
   }
+}
+
+// An agent may write its artifacts in the worktree, joining its cwd to the run directory's path
+// relative to the repo root (issue #133). Only when the verdict is missing from the run directory,
+// its files are moved there; an existing file is never overwritten.
+function recoverArtifacts({ worktree, execDir, step, prefix, number }) {
+  const json = `${step}.json`;
+  if (existsSync(joinPath(execDir, json))) return;
+  const stray = joinPath(worktree, relative(process.cwd(), execDir));
+  if (!existsSync(joinPath(stray, json))) return;
+  const moved = [];
+  for (const entry of readdirSync(stray, { withFileTypes: true })) {
+    const target = joinPath(execDir, entry.name);
+    if (!entry.isFile() || existsSync(target)) continue;
+    renameSync(joinPath(stray, entry.name), target);
+    moved.push(entry.name);
+  }
+  say(
+    number,
+    `${prefix} warning: artifacts written inside the worktree, moved to the run directory: ${oneLine(moved.sort().join(', '))}`,
+  );
 }
 
 // The dump is for debugging: if the disk fails, the step carries on without it (null).
@@ -237,6 +259,8 @@ async function runAgentStep(
   if (r.code !== 0) {
     return { verdict: 'fail', log: `the agent exited with code ${r.code}\n${r.stderr || ''}` };
   }
+
+  recoverArtifacts({ worktree: wd, execDir, step: step.name, prefix, number });
 
   if (step.read_only) {
     const statusAfter = git(['status', '--porcelain'], { cwd: wd }).stdout;

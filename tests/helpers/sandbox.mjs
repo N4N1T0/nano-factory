@@ -3,7 +3,7 @@
 // See tests/README.md.
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -40,6 +40,45 @@ export const CLEAN_FILES = {
   '.factory/pr-template.md': TEMPLATE,
   '.gitattributes': GITATTRIBUTES,
 };
+
+const gitIn = (cwd, ...args) =>
+  execFileSync('git', args, { cwd, env: { ...process.env, ...GIT_ENV }, encoding: 'utf8' });
+
+/** Builds in `dir` the `origin.git` + `repo/` pair, with an initial commit pushed, that sandboxes copy. */
+export function buildTemplate(dir) {
+  const origin = join(dir, 'origin.git');
+  const repo = join(dir, 'repo');
+  mkdirSync(repo, { recursive: true });
+  gitIn(dir, 'init', '-q', '--bare', '-b', 'main', origin);
+  gitIn(repo, 'init', '-q', '-b', 'main');
+  gitIn(repo, 'commit', '-q', '--allow-empty', '-m', 'initial');
+  gitIn(repo, 'remote', 'add', 'origin', origin);
+  gitIn(repo, 'push', '-q', '-u', 'origin', 'main');
+  return dir;
+}
+
+// `tests/run.mjs` builds the template once per run. A test file launched on its own
+// (`node --test tests/x.test.mjs`) builds one for its process.
+let template = process.env.TEST_SANDBOX_TEMPLATE;
+function templateDir() {
+  if (!template) {
+    const dir = mkdtempSync(join(tmpdir(), 'factory-template-'));
+    process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
+    template = buildTemplate(dir);
+  }
+  return template;
+}
+
+/** Copies the template into `dir`, pointing the copied repo at the copied origin. */
+function copyTemplate(dir) {
+  cpSync(templateDir(), dir, { recursive: true });
+  const config = join(dir, 'repo', '.git', 'config');
+  const url = JSON.stringify(join(dir, 'origin.git')); // git config accepts this quoting
+  writeFileSync(
+    config,
+    readFileSync(config, 'utf8').replace(/^(\s*url = ).*$/m, (_, key) => key + url),
+  );
+}
 
 /**
  * Creates a sandbox.
@@ -98,12 +137,7 @@ export function sandbox(
   const codexLog = join(dir, 'codex-log.jsonl');
   const npmLog = join(dir, 'npm-log.jsonl');
 
-  const git = (cwd, ...args) =>
-    execFileSync('git', args, { cwd, env: { ...process.env, ...GIT_ENV }, encoding: 'utf8' });
-
-  mkdirSync(repoDir);
-  git(dir, 'init', '-q', '--bare', '-b', 'main', origin);
-  git(repoDir, 'init', '-q', '-b', 'main');
+  copyTemplate(dir);
   const all = { ...files };
   if (config !== null)
     all['factory.yaml'] = typeof config === 'string' ? config : stringify(config);
@@ -113,10 +147,10 @@ export function sandbox(
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, content);
   }
-  git(repoDir, 'add', '-A');
-  git(repoDir, 'commit', '-q', '-m', 'initial');
-  git(repoDir, 'remote', 'add', 'origin', origin);
-  git(repoDir, 'push', '-q', '-u', 'origin', 'main');
+  // The template's empty commit is replaced, so the history is a single "initial" commit.
+  gitIn(repoDir, 'add', '-A');
+  gitIn(repoDir, 'commit', '-q', '--amend', '--reset-author', '-m', 'initial');
+  gitIn(repoDir, 'push', '-q', '-f', 'origin', 'main');
 
   const login = (user ?? { login: 'tester' }).login;
   const collabs = collaborators ?? [login];
@@ -164,7 +198,7 @@ export function sandbox(
     repo: repoDir,
     origin,
     env,
-    git: (...args) => git(repoDir, ...args),
+    git: (...args) => gitIn(repoDir, ...args),
     /** Runs `factory <args>` in the repo. `input` is stdin (answers for an assistant). Returns { code, stdout, stderr }. */
     // The limit only cuts off a hung `factory`: under CPU load a normal one can take longer than 60 s.
     run(args, { timeout = 180_000, input = '' } = {}) {

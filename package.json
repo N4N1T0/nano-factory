@@ -16,7 +16,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test",
+    "test": "node tests/run.mjs",
     "lint": "biome lint .",
     "format": "biome format --write .",
     "check": "biome check .",

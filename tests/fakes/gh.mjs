@@ -18,7 +18,18 @@ state.calls.push(args);
 const save = () => {
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(state, null, 2));
-  renameSync(tmp, file);
+  replace(tmp);
+};
+// Windows refuses to rename over a file a test is reading right now: retry until it lets go.
+const replace = (tmp) => {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return renameSync(tmp, file);
+    } catch (err) {
+      if (attempt === 100 || !['EPERM', 'EACCES', 'EBUSY'].includes(err.code)) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
 };
 const out = (v) => {
   save();

@@ -65,6 +65,19 @@ test('factory init with flags creates the full configuration', (t) => {
   assert.ok(labels.includes('factory-failed'));
 });
 
+test('factory init agents carry unverified work into the PR (issue #136)', (t) => {
+  const sb = sandbox(t, BASE);
+  const r = sb.run(['init', '--harness', 'claude', '--repo', 'acme/widgets', '--yes']);
+  assert.equal(r.code, 0, r.stderr);
+
+  assert.match(lee(sb, '.claude/agents/implement.md'), /`unverified`/);
+  const ship = lee(sb, '.claude/agents/ship.md');
+  assert.match(ship, /`unverified`.*"How to test".*`- \[ \]/);
+  assert.match(ship, /no `unverified`.*unchanged/);
+  assert.match(ship, /no "How to test" section, add it/);
+  assert.match(lee(sb, '.claude/agents/implement.md'), /keep its `unverified` items/);
+});
+
 test('factory init interactive reads answers from stdin', (t) => {
   const sb = sandbox(t, BASE);
   const input = 'claude\nacme/widgets\nnpm ci\nnpm test, npm run lint\n';

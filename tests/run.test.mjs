@@ -417,6 +417,11 @@ test('an agent step without a .json counts as a failure', (t) => {
   const r = sb.run(['7']);
   assert.equal(r.code, 0, r.stderr);
   assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
+  // The reason lists what the run directory did hold, to tell where the agent wrote.
+  assert.match(
+    r.stdout,
+    /did not write "triage\.json" \(run directory holds: context\.md, stream\/\)/,
+  );
 });
 
 test('an agent step that times out is killed and fails', (t) => {

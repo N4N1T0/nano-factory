@@ -17,6 +17,7 @@
   },
   "scripts": {
     "test": "node tests/run.mjs --test-concurrency=12",
+    "test:fast": "npm test -- --skip=run,init,usage",
     "lint": "biome lint .",
     "format": "biome format --write .",
     "check": "biome check .",
@@ -37,7 +38,7 @@
     "simple-git-hooks": "2.14.0"
   },
   "simple-git-hooks": {
-    "pre-commit": "npx lint-staged",
+    "pre-commit": "npx lint-staged && npm run test:fast",
     "commit-msg": "node scripts/check-mojibake.mjs \"$1\""
   },
   "lint-staged": {

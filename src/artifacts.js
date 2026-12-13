@@ -1,14 +1,29 @@
-// Pipeline artifact contract (handoff §5): context.md, <step>.json and ship.json.
+// Pipeline artifact contract (handoff §5): context.md, <step>.json, ship.json and diff.patch.
 
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { git, snapshotTree } from './git.js';
 import { say } from './log.js';
 
+// The diff the `pr: true` step drafts from. It stays out of context.md: the agent reads the file.
+const DIFF_FILE = 'diff.patch';
+
+// Writes the diff of the worktree (uncommitted and untracked files included) against `ref`.
+// Returns false if there is no diff to publish: it is empty or git could not produce it.
+export function writeDiff(execDir, dir, ref) {
+  const file = join(execDir, DIFF_FILE);
+  // --output: git writes the file itself, so a large diff does not hit the spawn buffer.
+  const args = ['diff', '--no-color', '--no-ext-diff', `--output=${file}`, ref, snapshotTree(dir)];
+  return git(args, { cwd: dir }).code === 0 && statSync(file).size > 0;
+}
+
 // Directories (stream/ with the raw dump) are not artifacts and are not part of the context.
 function previousArtifacts(execDir) {
   return readdirSync(execDir)
-    .filter((name) => name !== 'context.md' && statSync(join(execDir, name)).isFile())
+    .filter(
+      (name) =>
+        name !== 'context.md' && name !== DIFF_FILE && statSync(join(execDir, name)).isFile(),
+    )
     .map((name) => ({ name, content: readFileSync(join(execDir, name), 'utf8') }));
 }
 
@@ -44,6 +59,7 @@ export function writeContext(execDir, issue, step, base, prBlock) {
       `- branch: ${prBlock.branch}`,
       `- base: ${prBlock.base}`,
       `- template: ${prBlock.template}`,
+      `- diff: ${join(execDir, DIFF_FILE)}`,
       `- draft: ${prBlock.draft}`,
       `- mentions: ${prBlock.reviewers.join(', ') || '(none)'}`,
     );

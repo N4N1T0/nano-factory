@@ -13,7 +13,13 @@ import {
   writeSync,
 } from 'node:fs';
 import { basename, resolve } from 'node:path';
-import { applyScope, readArtifactOrLog, readVerdict, writeContext } from './artifacts.js';
+import {
+  applyScope,
+  readArtifactOrLog,
+  readVerdict,
+  writeContext,
+  writeDiff,
+} from './artifacts.js';
 import { binCommand } from './bin.js';
 import { createWorktree, git, removeWorktree, snapshotTree } from './git.js';
 import { harness } from './harnesses/index.js';
@@ -22,6 +28,8 @@ import { say } from './log.js';
 import { branchFor, prContext, resolveReviewers } from './pr.js';
 import { spawnStream } from './stream.js';
 import { appendUsage, NO_USAGE, usagePath } from './usage.js';
+
+const NO_DIFF = 'no diff available';
 
 export class PipelineError extends Error {
   constructor(message, { log, keepWorktree = true } = {}) {
@@ -320,7 +328,9 @@ export async function processIssue(config, issue) {
     const started = Date.now();
     const report = {};
     let result;
-    if (step.type === 'command') {
+    if (step.pr && !writeDiff(execDir, wtd, `origin/${config.base}`)) {
+      result = { verdict: 'fail', reason: NO_DIFF };
+    } else if (step.type === 'command') {
       result = await runCommandStep(step, { worktree: wtd, execDir, env });
     } else {
       result = await runAgentStep(step, {
@@ -385,7 +395,9 @@ export async function processIssue(config, issue) {
     // Failure (or needs_info in a step without `needs_info` → treated as a failure).
     if (step.on_fail) {
       if (loopBacks >= maxIterations) {
-        const artifact = readArtifactOrLog(execDir, step.name);
+        // Without a diff the agent did not run: <step>.json would be from an earlier attempt.
+        const artifact =
+          result.reason === NO_DIFF ? NO_DIFF : readArtifactOrLog(execDir, step.name);
         return {
           outcome: 'failed',
           log: artifact

@@ -89,7 +89,7 @@ If the process dies with an issue in `factory-in-progress`, the next daemon star
 ## 5. Contract between pipeline and agents
 
 - Each execution has an artifacts directory: `.factory/work/executions/<N>/<timestamp>/`. Its absolute path reaches the agents in the context and in the `FACTORY_RUN_DIR` variable.
-- Before each step, `context.md` is written with: the artifacts path, a "Repository" section (the base branch and the reference point for the diff, `origin/<base>`), the issue (title, body and comments), earlier artifacts (every file in the execution directory except `context.md`; subdirectories such as `stream/` are skipped) and, for the step with `pr: true`, the "PR delivery" block.
+- Before each step, `context.md` is written with: the artifacts path, a "Repository" section (the base branch and the reference point for the diff, `origin/<base>`), the issue (title, body and comments), earlier artifacts (every file in the execution directory except `context.md` and `diff.patch`; subdirectories such as `stream/` are skipped) and, for the step with `pr: true`, the "PR delivery" block.
 - Each agent writes `<step>.json` with a `verdict`: `pass`, `fail` or `needs_info`, optionally a short list `evidence` of what the agent verified (files read, commands run), and optionally a one-sentence `reason` that the log shows next to the verdict and the failure comment includes. Since the agent reads the issue, `reason` is cut to its first line and stripped of control characters before it reaches the terminal or GitHub. If the file does not appear, the step fails.
 - The raw output of each agent step (stdout and stderr, one line per line received, unformatted) is written to `stream/<step>.jsonl` inside the execution directory, for debugging. It is not an artifact: it never enters `context.md`. A loop-back overwrites it, like the artifacts.
 - Every attempt of a step appends a usage record to `usage.jsonl` in the execution directory: `issue`, `execution`, `step`, `iteration` (loop-back counter), `harness`, `agent` (empty for commands), `verdict`, `reason`, `duration_ms`, `exit_code` (commands only), `num_turns`, input, output and cache tokens, `cost_usd`, `permission_denials` and `timed_out`. Unreported fields are `null`. The file is never overwritten.
@@ -97,6 +97,7 @@ If the process dies with an issue in `factory-in-progress`, the next daemon star
 - Environment variables: `FACTORY_ISSUE`, `FACTORY_RUN_DIR`, `FACTORY_BRANCH`, `FACTORY_PROMPT_FILE` (points to the step's context.md).
 - The artifact is named after the step, not the agent. Step names are unique.
 - `research.json` also carries `files`: an array of paths relative to the repo root that the issue may touch (code, tests, docs, new files). It is the diff scope that the `review` step checks (§2). Paths are compared exactly, after turning `\` into `/` and dropping a leading `./`; there are no globs or directories.
+- Before the step with `pr: true`, the code writes the diff of the worktree (uncommitted and untracked files included) against `origin/<base>` to `diff.patch` in the execution directory. If the diff is empty or cannot be produced, the step fails with reason `no diff available`: its agent does not run and no PR is opened.
 - The step with `pr: true` also writes `title` and `body` into its `<step>.json`. The code uses those fields to open the PR.
 - The `review` step also writes `review.md`: the full two-axis report (`## Standards`, `## Spec`). It is not a verdict: `review.json` carries the verdict. Like any other file of the execution directory, later steps see it in `context.md` as an earlier artifact.
 
@@ -251,7 +252,7 @@ factory/
 ├── bin/factory.js          (CLI: command switch)
 ├── src/
 │   ├── config.js           (loads factory.yaml, DEFAULT_STEPS, DEFAULT_LABELS, validation)
-│   ├── artifacts.js       (§5 contract: writeContext, readVerdict, readArtifactOrLog, readShip, applyScope)
+│   ├── artifacts.js       (§5 contract: writeContext, readVerdict, readArtifactOrLog, readShip, applyScope, writeDiff)
 │   ├── git.js              (git(), createWorktree, removeWorktree, snapshotTree, commitAll; fixed factory identity)
 │   ├── github.js           (gh wrapper: gh(), getIssue() with comments, listReady(), labelActorCanWrite())
 │   ├── interrupt.js        (stop request on SIGINT/SIGTERM: kills running children, `InterruptedError`)
@@ -281,9 +282,9 @@ factory/
 
 ## 10. PR template
 
-File `.factory/pr-template.md`, committed on the base branch. Sections: "What changes", "Why" (with `Closes #N`), "Key changes", "How to test" (checklist with npm test and lint) and "Review" (mentions). The `ship` agent fills the `<...>` placeholders with real data from plan.md and the diff, keeps the mentions as they are and returns title and body in `ship.json`. It does not commit, push or open the PR.
+File `.factory/pr-template.md`, committed on the base branch. Sections: "What changes", "Why" (with `Closes #N`), "Key changes", "How to test" (checklist with npm test and lint) and "Review" (mentions). The `ship` agent fills the `<...>` placeholders with real data from plan.md and the diff (`diff.patch`), keeps the mentions as they are and returns title and body in `ship.json`. It does not commit, push or open the PR.
 
-The "PR delivery" block that ship receives includes: issue, branch, base, template path, draft and mentions.
+The "PR delivery" block that ship receives includes: issue, branch, base, template path, diff path, draft and mentions.
 
 ## 11. Preflight checks (doctor)
 

@@ -1202,6 +1202,63 @@ test('the ship step receives the delivery block with the mentions in context.md'
   assert.match(context, /- template: \.factory\/pr-template\.md/);
   assert.match(context, /- draft: false/);
   assert.match(context, /- mentions: @claude/);
+
+  // The diff is written for the agent to read, new files included, and is not inlined.
+  const diff = readFileSync(join(execDir, 'diff.patch'), 'utf8');
+  assert.match(diff, /^\+console\.log\("hello"\)$/m);
+  assert.match(context, /- diff: .*diff\.patch/);
+  assert.doesNotMatch(context, /console\.log\("hello"\)/);
+});
+
+test('an empty diff fails the ship step without running its agent or opening a PR', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        steps: [
+          { name: 'implement', agent: 'implement' },
+          { name: 'ship', agent: 'ship', pr: true },
+        ],
+      },
+    },
+    claude: {
+      implement: { verdict: 'pass' },
+      ship: { verdict: 'pass', extra: { title: 'T', body: 'Closes #7\n@claude' } },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /#7 \[ship\] fail: no diff available/);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
+  assert.match(lastComment(sb, 7).body, /no diff available/);
+  assert.ok(!sb.claudeCalls().some((c) => c.agent === 'ship'), 'the ship agent must not run');
+  assert.ok(!sb.ghWrites().some((w) => w[0] === 'pr'), 'no PR must be opened');
+});
+
+test('the no diff reason reaches the comment when the loop-backs of ship are exhausted', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        max_iterations: 1,
+        steps: [
+          { name: 'implement', agent: 'implement' },
+          { name: 'ship', agent: 'ship', pr: true, on_fail: 'implement' },
+        ],
+      },
+    },
+    claude: { implement: { verdict: 'pass' } },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
+  assert.match(lastComment(sb, 7).body, /no diff available/);
 });
 
 test('ship.json without a title ends in factory-failed', (t) => {

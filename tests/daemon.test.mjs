@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'node:test';
 import {
   AGENT_FILES,
   BASE_CONFIG,
@@ -13,6 +12,7 @@ import {
   sandbox,
   TEMPLATE,
 } from './helpers/sandbox.mjs';
+import { test } from './helpers/shard.mjs';
 
 const FILES = {
   ...AGENT_FILES,

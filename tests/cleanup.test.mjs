@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'node:test';
 import { sandbox } from './helpers/sandbox.mjs';
+import { test } from './helpers/shard.mjs';
 
 const HORA = 3600 * 1000;
 const hace = (horas) => new Date(Date.now() - horas * HORA).toISOString();

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
 import { BASE_CONFIG, CLEAN_FILES, sandbox } from './helpers/sandbox.mjs';
+import { test } from './helpers/shard.mjs';
 
 const ISSUE = { 1: { title: 'x' } };
 

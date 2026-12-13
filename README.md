@@ -116,6 +116,10 @@ An agent artifact (`review.json`, `implement.json`, ...) may carry `evidence`: a
 
 Add `require_evidence: true` to an `agent` step to make it mandatory. A `pass` with `evidence` missing or empty becomes a `fail` with reason `missing evidence`, goes back through `on_fail` and counts toward `max_iterations`. Without the flag, a `pass` without evidence is accepted as before.
 
+### Unverified work
+
+`implement.json` may carry `unverified`: what the agent could not check. The default `ship` agent lists each item under "How to test" in the PR as an unchecked box. Repos set up earlier keep their agent files: `factory init` does not overwrite them without `--force`.
+
 ## Clean-up
 
 On success the worktree is deleted; the `factory/issue-N` branch stays on origin for the PR. On failure the worktree is kept so you can inspect it. Execution directories are never touched.

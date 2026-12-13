@@ -44,7 +44,7 @@ const gitIn = (cwd, ...args) =>
   execFileSync('git', args, { cwd, env: { ...process.env, ...GIT_ENV }, encoding: 'utf8' });
 
 /** Builds in `dir` the `origin.git` + `repo/` pair, with an initial commit pushed, that sandboxes copy. */
-export function buildTemplate(dir) {
+function buildTemplate(dir) {
   const origin = join(dir, 'origin.git');
   const repo = join(dir, 'repo');
   mkdirSync(repo, { recursive: true });
@@ -53,7 +53,6 @@ export function buildTemplate(dir) {
   gitIn(repo, 'commit', '-q', '--allow-empty', '-m', 'initial');
   gitIn(repo, 'remote', 'add', 'origin', origin);
   gitIn(repo, 'push', '-q', '-u', 'origin', 'main');
-  return dir;
 }
 
 // A single parent folder for everything the sandboxes write, so one antivirus exclusion covers it.
@@ -73,7 +72,7 @@ let root = process.env.TEST_SANDBOX_ROOT;
 function runRoot() {
   if (!root) {
     root = createRunRoot();
-    process.on('exit', () => rmSync(root, { recursive: true, force: true }));
+    process.on('exit', () => rmSync(root, { recursive: true, force: true, maxRetries: 20 }));
   }
   return root;
 }

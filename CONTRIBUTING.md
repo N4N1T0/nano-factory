@@ -53,7 +53,7 @@ You need Node.js >= 20 and git. `gh` and `claude` are only needed for manual ver
 | `npm run lint` | Lint only. |
 | `npm run format` | Format only. |
 
-`npm install` sets up a pre-commit hook (simple-git-hooks + lint-staged) that runs `biome check --write` on staged files, and a commit-msg hook that rejects mojibake (see [Branches and commits](#branches-and-commits)). If a hook is missing, run `npx simple-git-hooks`. To skip the hooks for one commit, use `SKIP_SIMPLE_GIT_HOOKS=1 git commit`.
+`npm install` sets up a pre-commit hook (simple-git-hooks + lint-staged) that runs `biome check --write` on staged files and then `npm run test:fast` on the working tree, and a commit-msg hook that rejects mojibake (see [Branches and commits](#branches-and-commits)). If a hook is missing, run `npx simple-git-hooks`. To skip the hooks for one commit, use `SKIP_SIMPLE_GIT_HOOKS=1 git commit`.
 
 ## Tests
 

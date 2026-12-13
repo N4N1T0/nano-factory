@@ -424,6 +424,31 @@ test('an agent step without a .json counts as a failure', (t) => {
   );
 });
 
+test('artifacts written inside the worktree are moved to the run directory', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        steps: [{ name: 'triage', agent: 'triage', needs_info: true }],
+      },
+    },
+    claude: { triage: { verdict: 'pass', stray: ['plan.md'] } },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(
+    r.stdout,
+    /warning: artifacts written inside the worktree, moved to the run directory: plan\.md, triage\.json/,
+  );
+  assert.match(r.stdout, /#7 \[triage\] pass/);
+  const runs = join(sb.repo, '.factory/work/executions/7');
+  const [run] = readdirSync(runs);
+  assert.equal(readFileSync(join(runs, run, 'plan.md'), 'utf8'), 'stray plan.md\n');
+});
+
 test('an agent step that times out is killed and fails', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },

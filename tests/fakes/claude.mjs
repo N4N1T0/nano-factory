@@ -8,6 +8,8 @@
 //   "artifact": "review",                       // name of the JSON (default: the agent)
 //   "extra": { ... },                            // fields added to the JSON
 //   "missing": true,                             // does not write the JSON
+//   "stray": ["plan.md"],                        // writes the JSON and these files inside the
+//                                                // worktree, under the run dir's `.factory/…` path
 //   "occupy": ["usage.jsonl"],                   // makes a directory of that name in the run dir,
 //                                                // so the factory cannot append to that file
 //   "hang": true,                                // never exits (timeout)
@@ -73,8 +75,14 @@ if (action.hang) {
 } else {
   if (!action.missing && action.verdict && process.env.FACTORY_RUN_DIR) {
     const name = action.artifact ?? agent;
+    let dir = process.env.FACTORY_RUN_DIR;
+    if (action.stray) {
+      dir = join(process.cwd(), dir.slice(dir.indexOf('.factory')));
+      mkdirSync(dir, { recursive: true });
+      for (const file of action.stray) writeFileSync(join(dir, file), `stray ${file}\n`);
+    }
     writeFileSync(
-      join(process.env.FACTORY_RUN_DIR, `${name}.json`),
+      join(dir, `${name}.json`),
       JSON.stringify({ verdict: action.verdict, ...action.extra }),
     );
   }

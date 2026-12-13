@@ -80,7 +80,7 @@ If the process dies with an issue in `factory-in-progress`, the next daemon star
 | triage | agent | Decides whether the issue has enough information. | triage.json (pass / needs_info) | needs_info ends the flow |
 | research | agent | Gathers context from the repo and writes a plan and the diff scope. | plan.md, research.json (pass + files) | — |
 | implement | agent | Implements the plan and fixes whatever was flagged. | implement.json | — |
-| review | agent + code | Compares the diff with plan.md and the issue. Does not edit. The code then fails it if the diff touches files outside `files` in research.json (§2, diff scope). | review.json (pass / fail) | back to implement |
+| review | agent + code | Compares the diff with plan.md and the issue. A deviation from either is blocking, and there is no `pass` without reading the test files of the diff (both prompt only, issue #134). Does not edit. The code then fails it if the diff touches files outside `files` in research.json (§2, diff scope). | review.json (pass / fail) | back to implement |
 | gates | command | Runs the `gates` commands, e.g. npm test and npm run lint. | gates.log on failure | back to implement |
 | ship | agent + code (see [ADR 0001](adr/0001-ship-redacta-codigo-publica.md)) | The agent drafts title and body from the template and mentions; the code commits, pushes and opens the PR. | ship.json (pass + title + body) | ends in failed |
 

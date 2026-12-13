@@ -3,7 +3,17 @@
 // See tests/README.md.
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -77,15 +87,46 @@ function runRoot() {
   return root;
 }
 
-/** Copies the template into `dir`, pointing the copied repo at the copied origin. */
-function copyTemplate(dir) {
-  cpSync(join(runRoot(), 'template'), dir, { recursive: true });
+/** Copies the `origin.git` + `repo/` pair of `from` into `dir`, pointing the repo at the copied origin. */
+function copyPair(from, dir) {
+  cpSync(from, dir, { recursive: true });
   const config = join(dir, 'repo', '.git', 'config');
   const url = JSON.stringify(join(dir, 'origin.git')); // git config accepts this quoting
   writeFileSync(
     config,
     readFileSync(config, 'utf8').replace(/^(\s*url = ).*$/m, (_, key) => key + url),
   );
+}
+
+/**
+ * Puts in `dir` a repo whose initial commit, already pushed, holds `files`. The first sandbox of
+ * the run with a given content commits it; the rest copy that result without calling `git`.
+ */
+function prepareRepo(dir, files) {
+  const hash = createHash('sha1').update(JSON.stringify(files)).digest('hex');
+  const cached = join(runRoot(), `repo-${hash}`);
+  if (existsSync(cached)) return copyPair(cached, dir);
+
+  copyPair(join(runRoot(), 'template'), dir);
+  const repo = join(dir, 'repo');
+  for (const [path, content] of Object.entries(files)) {
+    const target = join(repo, path);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, content);
+  }
+  // The template's empty commit is replaced, so the history is a single "initial" commit.
+  gitIn(repo, 'add', '-A');
+  gitIn(repo, 'commit', '-q', '--amend', '--reset-author', '-m', 'initial');
+  gitIn(repo, 'push', '-q', '-f', 'origin', 'main');
+
+  // Copied aside and renamed, so another test file never sees a half-written entry.
+  const partial = mkdtempSync(join(runRoot(), 'partial-'));
+  cpSync(dir, partial, { recursive: true });
+  // It fails if another process got there first, or if Windows still holds a file open. Either
+  // way this sandbox is ready: the cache only saves time.
+  try {
+    renameSync(partial, cached);
+  } catch {}
 }
 
 /**
@@ -144,20 +185,12 @@ export function sandbox(
   const codexLog = join(dir, 'codex-log.jsonl');
   const npmLog = join(dir, 'npm-log.jsonl');
 
-  copyTemplate(dir);
   const all = { ...files };
   if (config !== null)
     all['factory.yaml'] = typeof config === 'string' ? config : stringify(config);
   if (!Object.keys(all).length) all['README.md'] = '# test repo\n';
-  for (const [path, content] of Object.entries(all)) {
-    const target = join(repoDir, path);
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, content);
-  }
-  // The template's empty commit is replaced, so the history is a single "initial" commit.
-  gitIn(repoDir, 'add', '-A');
-  gitIn(repoDir, 'commit', '-q', '--amend', '--reset-author', '-m', 'initial');
-  gitIn(repoDir, 'push', '-q', '-f', 'origin', 'main');
+  // Before anything else is written in `dir`: the cache holds what is in it at this point.
+  prepareRepo(dir, all);
 
   const login = (user ?? { login: 'tester' }).login;
   const collabs = collaborators ?? [login];

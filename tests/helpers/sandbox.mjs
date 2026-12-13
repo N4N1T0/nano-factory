@@ -4,7 +4,6 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -57,21 +56,31 @@ export function buildTemplate(dir) {
   return dir;
 }
 
-// `tests/run.mjs` builds the template once per run. A test file launched on its own
-// (`node --test tests/x.test.mjs`) builds one for its process.
-let template = process.env.TEST_SANDBOX_TEMPLATE;
-function templateDir() {
-  if (!template) {
-    const dir = mkdtempSync(join(tmpdir(), 'factory-template-'));
-    process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
-    template = buildTemplate(dir);
+// A single parent folder for everything the sandboxes write, so one antivirus exclusion covers it.
+const BASE = join(tmpdir(), 'factory-tests');
+
+/** Creates the folder of one run, with the template inside. Sandboxes are created in it. */
+export function createRunRoot() {
+  mkdirSync(BASE, { recursive: true });
+  const root = mkdtempSync(join(BASE, 'run-'));
+  buildTemplate(join(root, 'template'));
+  return root;
+}
+
+// `tests/run.mjs` creates the folder once per run and deletes it at the end. A test file launched
+// on its own (`node --test tests/x.test.mjs`) does the same for its process.
+let root = process.env.TEST_SANDBOX_ROOT;
+function runRoot() {
+  if (!root) {
+    root = createRunRoot();
+    process.on('exit', () => rmSync(root, { recursive: true, force: true }));
   }
-  return template;
+  return root;
 }
 
 /** Copies the template into `dir`, pointing the copied repo at the copied origin. */
 function copyTemplate(dir) {
-  cpSync(templateDir(), dir, { recursive: true });
+  cpSync(join(runRoot(), 'template'), dir, { recursive: true });
   const config = join(dir, 'repo', '.git', 'config');
   const url = JSON.stringify(join(dir, 'origin.git')); // git config accepts this quoting
   writeFileSync(
@@ -95,7 +104,7 @@ function copyTemplate(dir) {
  * @param {string[]} opts.users logins that exist as users on GitHub
  * @param {Record<string,string>} opts.failOnce `gh` subcommands ("issue edit") that fail once with that stderr
  * @param {string} opts.nameWithOwner what the fake `gh repo view` reports (absent: it fails, like a clone without a GitHub remote)
- * @param {object} t node:test context, used to clean up when the test ends
+ * @param {object} t node:test context, used to stop a daemon left running when the test ends
  */
 export function sandbox(
   t,
@@ -115,9 +124,9 @@ export function sandbox(
     nameWithOwner,
   } = {},
 ) {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-test-'));
-  // A live daemon may write to the directory while it is being deleted (ENOTEMPTY): first it
-  // is stopped and we wait for it to die. The async rm, because on Node 20 rmSync does not retry EBUSY.
+  const dir = mkdtempSync(join(runRoot(), 'factory-test-'));
+  // A live daemon may write to the directory while the run's folder is being deleted
+  // (ENOTEMPTY): each test stops its own and waits for it to die.
   t?.after(async () => {
     const pid = pidDelDaemon(repoDir);
     if (pid) {
@@ -126,7 +135,6 @@ export function sandbox(
       spawnSync(process.execPath, [BIN, 'stop'], { cwd: repoDir, env, encoding: 'utf8' });
       await esperarFin(pid);
     }
-    await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   });
 
   const origin = join(dir, 'origin.git');

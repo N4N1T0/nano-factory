@@ -271,7 +271,7 @@ function api(path) {
     const n = rest[1];
     const issue = state.issues?.[n];
     if (!issue) notFound(`Could not resolve to an issue with the number of ${n}.`);
-    const actor = state.user?.login ?? 'tester';
+    const actor = issue.labeledBy ?? state.user?.login ?? 'tester';
     const events = (issue.labels ?? []).map((l) => ({
       event: 'labeled',
       label: { name: l.name },

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -269,5 +269,97 @@ test('the daemon rejects an issue with an open PR: factory-failed and a comment'
   } finally {
     sb.run(['stop']);
     await esperarFin(pid);
+  }
+});
+
+// Ready issues for the `--limit` tests: each one builds nothing and ends in `factory-failed`
+// because it already has an open PR, unless it is listed in `claimable`.
+function readyIssues(...numbers) {
+  return Object.fromEntries(
+    numbers.map((n) => [n, { title: `T${n}`, body: 'B', labels: [{ name: 'factory-ready' }] }]),
+  );
+}
+
+const openPr = (n) => ({
+  number: 100 + n,
+  head: { ref: `factory/issue-${n}` },
+  state: 'open',
+  url: `https://github.com/acme/widgets/pull/${100 + n}`,
+});
+
+const LIMIT_CONFIG = {
+  ...BASE_CONFIG,
+  poll_seconds: 1,
+  pipeline: { steps: [{ name: 'build', command: ['exit 1'] }] },
+};
+
+const labelsOf = (sb, n) => sb.ghState().issues[n].labels.map((l) => l.name);
+const writesTo = (sb, n) => sb.ghWrites().filter((a) => a[0] === 'issue' && a[2] === String(n));
+
+test('factory run --limit 1 exits with 0 after one execution and leaves the rest ready', (t) => {
+  const sb = sandbox(t, { issues: readyIssues(7, 8), files: FILES, config: LIMIT_CONFIG });
+
+  const r = sb.run(['run', '--limit', '1']);
+
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(labelsOf(sb, 7), ['factory-failed']);
+  assert.deepEqual(labelsOf(sb, 8), ['factory-ready']);
+  assert.deepEqual(writesTo(sb, 8), []);
+});
+
+test('factory run --limit=2 counts failed executions and open-PR rejections, and exits with 0', (t) => {
+  const sb = sandbox(t, {
+    issues: readyIssues(7, 8, 9),
+    pulls: [openPr(7)],
+    files: FILES,
+    config: LIMIT_CONFIG,
+  });
+
+  const r = sb.run(['run', '--limit=2']);
+
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(labelsOf(sb, 7), ['factory-failed']);
+  assert.deepEqual(labelsOf(sb, 8), ['factory-failed']);
+  assert.deepEqual(labelsOf(sb, 9), ['factory-ready']);
+  assert.deepEqual(writesTo(sb, 9), []);
+});
+
+test('factory run --limit does not count rejected labellers or recovered orphans', (t) => {
+  const issues = readyIssues(7, 8, 9);
+  issues[7].labeledBy = 'stranger';
+  issues[6] = { title: 'Orphan', body: 'B', labels: [{ name: 'factory-in-progress' }] };
+  const sb = sandbox(t, { issues, files: FILES, config: LIMIT_CONFIG });
+
+  const r = sb.run(['run', '--limit', '1']);
+
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(labelsOf(sb, 6), ['factory-failed']);
+  assert.deepEqual(labelsOf(sb, 7), []);
+  assert.deepEqual(labelsOf(sb, 8), ['factory-failed']);
+  assert.deepEqual(labelsOf(sb, 9), ['factory-ready']);
+  assert.deepEqual(writesTo(sb, 9), []);
+});
+
+test('factory run --limit keeps watching while fewer executions than the limit have run', async (t) => {
+  const sb = sandbox(t, { issues: readyIssues(7), files: FILES, config: LIMIT_CONFIG });
+  const child = spawn(process.execPath, [BIN, 'run', '--limit', '2'], {
+    cwd: sb.repo,
+    env: sb.env,
+    stdio: 'ignore',
+  });
+  const exited = new Promise((ok) => child.once('exit', ok));
+  const listings = () =>
+    sb.ghCalls().filter((a) => a[1] === 'list' && a.includes('factory-ready')).length;
+  try {
+    // Two polls after the one that claimed the only ready issue.
+    for (let i = 0; i < 300 && listings() < 3; i++) {
+      await new Promise((ok) => setTimeout(ok, 200));
+    }
+    assert.ok(listings() >= 3, `only ${listings()} polls`);
+    assert.equal(child.exitCode, null);
+    assert.deepEqual(labelsOf(sb, 7), ['factory-failed']);
+  } finally {
+    child.kill('SIGKILL');
+    await exited;
   }
 });

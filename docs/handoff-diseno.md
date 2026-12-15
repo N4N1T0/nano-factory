@@ -235,7 +235,7 @@ Current `tools:` per agent: `triage`, `research` and `ship` have `Read, Glob, Gr
 | `factory start` | Refuses (exit 1, `Daemon already running (PID N). Stop it with: factory stop`) if the clone's saved PID is alive. Runs the preflight. If it fails, it does not start. If it passes, it launches the daemon in the background, which on start-up ensures labels and recovers orphaned issues. |
 | `factory stop` | Sends SIGTERM to the saved PID and deletes the PID file and its entry in `~/.factory/daemons/`. |
 | `factory list` | Lists live daemons of every clone: PID, `owner/name`, uptime, path. Works in any directory, without `factory.yaml`. Drops entries of dead PIDs. With none, prints `No daemons running.` and exits 0. |
-| `factory run` | Daemon in the foreground. |
+| `factory run [--limit <N>]` | Daemon in the foreground. With `--limit` (an integer of 1 or more, validated before any GitHub call) it exits with 0 once it has completed `N` executions: every claimed issue counts, whatever its outcome (an open-PR rejection included); a label added without write permission and the orphans recovered at start-up do not. With fewer ready issues it keeps watching. The counter lives in memory only. `factory start` does not take the flag. |
 | `factory <number> [--force]` | Runs the pipeline for one issue, without requiring the ready label. With `--force` it retries an issue in in-progress or with an open PR. |
 | `factory <number> --dry-run` | Shows the plan, the template, the mentions and the ship block, and runs the preflight. Changes nothing. |
 | `factory labels [--dry-run]` | Creates the configured labels that do not exist. Does not modify existing ones. |

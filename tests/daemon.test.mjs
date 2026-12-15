@@ -71,10 +71,7 @@ test('the daemon announces what it watches when it starts, even with no issues r
   const expected = /Watching acme\/widgets for issues labelled factory-ready every 60s\./;
   try {
     assert.equal(r.code, 0, r.stderr);
-    for (let i = 0; i < 300; i++) {
-      if (expected.test(readFileSync(log, 'utf8'))) break;
-      await new Promise((ok) => setTimeout(ok, 200));
-    }
+    await waitFor(() => expected.test(readFileSync(log, 'utf8')));
     assert.match(readFileSync(log, 'utf8'), expected);
   } finally {
     sb.run(['stop']);
@@ -191,6 +188,13 @@ test('a second factory start in the same clone is refused while the daemon lives
   }
 });
 
+// Polls until `predicate` holds or about 60 s pass; the caller asserts what it expected.
+async function waitFor(predicate) {
+  for (let i = 0; i < 300 && !predicate(); i++) {
+    await new Promise((ok) => setTimeout(ok, 200));
+  }
+}
+
 function comentarios(sb) {
   return (sb.ghState().issues[7].comments ?? []).map((c) => c.body);
 }
@@ -219,10 +223,7 @@ test('a transient gh error does not kill the daemon: it logs it and retries on t
   const pid = pidDelDaemon(sb.repo);
   try {
     assert.equal(r.code, 0, r.stderr);
-    for (let i = 0; i < 300; i++) {
-      if (comentarios(sb).some((b) => /already has an open PR/.test(b))) break;
-      await new Promise((ok) => setTimeout(ok, 200));
-    }
+    await waitFor(() => comentarios(sb).some((b) => /already has an open PR/.test(b)));
     assert.ok(comentarios(sb).some((b) => /already has an open PR/.test(b)));
     assert.match(
       readFileSync(join(sb.repo, '.factory', 'factory.log'), 'utf8'),
@@ -256,10 +257,7 @@ test('the daemon rejects an issue with an open PR: factory-failed and a comment'
   const pid = pidDelDaemon(sb.repo);
   try {
     assert.equal(r.code, 0, r.stderr);
-    for (let i = 0; i < 300; i++) {
-      if (comentarios(sb).some((b) => /already has an open PR/.test(b))) break;
-      await new Promise((ok) => setTimeout(ok, 200));
-    }
+    await waitFor(() => comentarios(sb).some((b) => /already has an open PR/.test(b)));
     const issue = sb.ghState().issues[7];
     assert.deepEqual(
       issue.labels.map((l) => l.name),
@@ -272,8 +270,8 @@ test('the daemon rejects an issue with an open PR: factory-failed and a comment'
   }
 });
 
-// Ready issues for the `--limit` tests: each one builds nothing and ends in `factory-failed`
-// because it already has an open PR, unless it is listed in `claimable`.
+// Ready issues for the `--limit` tests: each one ends in `factory-failed`, at the `exit 1` build
+// step or, if it is given an open PR (`openPr`), by being rejected.
 function readyIssues(...numbers) {
   return Object.fromEntries(
     numbers.map((n) => [n, { title: `T${n}`, body: 'B', labels: [{ name: 'factory-ready' }] }]),
@@ -352,9 +350,7 @@ test('factory run --limit keeps watching while fewer executions than the limit h
     sb.ghCalls().filter((a) => a[1] === 'list' && a.includes('factory-ready')).length;
   try {
     // Two polls after the one that claimed the only ready issue.
-    for (let i = 0; i < 300 && listings() < 3; i++) {
-      await new Promise((ok) => setTimeout(ok, 200));
-    }
+    await waitFor(() => listings() >= 3);
     assert.ok(listings() >= 3, `only ${listings()} polls`);
     assert.equal(child.exitCode, null);
     assert.deepEqual(labelsOf(sb, 7), ['factory-failed']);

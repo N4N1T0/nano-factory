@@ -176,9 +176,9 @@ export async function runDaemon(config, { cwd = process.cwd(), limit = Infinity 
   let ultimaLimpieza = null; // null: never; the first time the daemon is free
   let executions = 0; // issues claimed by this process
   let timer;
-  let finish;
+  let resolveLimit;
   const limitReached = new Promise((resolve) => {
-    finish = resolve;
+    resolveLimit = resolve;
   });
 
   // SIGINT/SIGTERM: kills the running step, lets the issue in flight go back to `factory-ready`
@@ -222,10 +222,10 @@ export async function runDaemon(config, { cwd = process.cwd(), limit = Infinity 
       console.error(`[daemon] poll failed, retrying on the next one: ${err.message}`);
     } finally {
       busy = false;
-      if (executions >= limit) {
+      if (executions >= limit && !stopRequested()) {
         clearInterval(timer);
         console.log(`[daemon] limit of ${limit} reached: exiting.`);
-        finish();
+        resolveLimit();
       }
     }
   };

@@ -74,7 +74,7 @@ export function separatorLine(issue) {
 }
 
 // Cycle of an issue: lock, claim, rejection if there is an open PR without force, pipeline and publication or finalization.
-export async function executeIssue(config, issue, { force = false } = {}) {
+export async function executeIssue(config, issue, { force = false, onClaim } = {}) {
   const number = issue.number;
   // A stop was requested before this issue was claimed: nothing to undo.
   if (stopRequested()) return { result: { outcome: 'interrupted' }, issue };
@@ -85,6 +85,7 @@ export async function executeIssue(config, issue, { force = false } = {}) {
 
   try {
     claimIssue(config, number);
+    onClaim?.();
 
     const open = prOpen(config, number);
     if (open && !force) {

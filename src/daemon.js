@@ -163,7 +163,8 @@ function uptime(startedAt) {
   return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
 }
 
-export async function runDaemon(config, { cwd = process.cwd() } = {}) {
+// With `limit`, resolves once that many executions have finished; without it, never.
+export async function runDaemon(config, { cwd = process.cwd(), limit = Infinity } = {}) {
   ensureLabels(config);
   recuperarHuérfanos(config, cwd);
   console.log(
@@ -173,6 +174,12 @@ export async function runDaemon(config, { cwd = process.cwd() } = {}) {
   let busy = false;
   let current = Promise.resolve(); // the tick in flight
   let ultimaLimpieza = null; // null: never; the first time the daemon is free
+  let executions = 0; // issues claimed by this process
+  let timer;
+  let resolveLimit;
+  const limitReached = new Promise((resolve) => {
+    resolveLimit = resolve;
+  });
 
   // SIGINT/SIGTERM: kills the running step, lets the issue in flight go back to `factory-ready`
   // (see `executeIssue`) and exits once it has. A second signal exits at once.
@@ -192,7 +199,9 @@ export async function runDaemon(config, { cwd = process.cwd() } = {}) {
     if (busy || stopRequested()) return;
     busy = true;
     try {
-      const run = procesarUno(config, cwd);
+      const run = procesarUno(config, () => {
+        executions++;
+      });
       current = run.catch(() => {}); // the error is handled below; the signal only waits
       await run;
       // Cleanup only when the daemon is free, at most once per interval.
@@ -213,13 +222,18 @@ export async function runDaemon(config, { cwd = process.cwd() } = {}) {
       console.error(`[daemon] poll failed, retrying on the next one: ${err.message}`);
     } finally {
       busy = false;
+      if (executions >= limit && !stopRequested()) {
+        clearInterval(timer);
+        console.log(`[daemon] limit of ${limit} reached: exiting.`);
+        resolveLimit();
+      }
     }
   };
 
   await tick();
-  setInterval(tick, config.poll_seconds * 1000);
-  // Keep the process alive indefinitely.
-  return new Promise(() => {});
+  // The interval keeps the process alive until the limit is reached.
+  if (executions < limit) timer = setInterval(tick, config.poll_seconds * 1000);
+  return limitReached;
 }
 
 // Startup: moves to factory-failed the issues in factory-in-progress whose lock
@@ -249,7 +263,7 @@ function recuperarHuérfanos(config, _cwd) {
 }
 
 // Processes an issue with factory-ready: checks permission and delegates the cycle to executeIssue.
-async function procesarUno(config, _cwd) {
+async function procesarUno(config, onClaim) {
   const ready = listReady(config);
   if (ready.length === 0) return;
 
@@ -276,5 +290,5 @@ async function procesarUno(config, _cwd) {
     '--json',
     'number,title,body,state,labels,comments',
   ]);
-  await executeIssue(config, full);
+  await executeIssue(config, full, { onClaim });
 }

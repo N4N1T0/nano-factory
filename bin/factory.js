@@ -15,7 +15,8 @@ import { formatUsage, readUsage, summarise } from '../src/usage.js';
 
 const USAGE = `Usage:
   factory init [--harness claude|codex|custom] [--repo owner/repo] [--setup CMD,...] [--gates CMD,...] [--command TEMPLATE] [--agents DIR] [--skills DIR] [--yes|-y] [--force]
-  factory start | stop | run
+  factory start | stop
+  factory run [--limit <N>]
   factory list
   factory <number> [--force]
   factory <number> --dry-run
@@ -143,15 +144,20 @@ async function main(argv) {
   }
 
   if (command === 'run') {
-    const unknown = [...flags].filter((f) => f !== 'help');
+    const unknown = [...flags].filter((f) => !['limit', 'help'].includes(f));
     if (unknown.length || rest.length) {
       console.error(
         `Invalid arguments: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
       );
       return 1;
     }
+    const limit = flagValues.get('limit');
+    if (flags.has('limit') && !(/^\d+$/.test(limit ?? '') && Number(limit) >= 1)) {
+      console.error(`--limit needs an integer of 1 or more.\n\n${USAGE}`);
+      return 1;
+    }
     const config = loadConfig(cwd);
-    await runDaemon(config, { cwd });
+    await runDaemon(config, { cwd, limit: flags.has('limit') ? Number(limit) : undefined });
     return 0;
   }
 

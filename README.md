@@ -1,26 +1,48 @@
+<div align="center">
+
+<img src="docs/assets/header.jpg" alt="nano-factory: a small factory line that turns GitHub issues into pull requests" width="100%">
+
 # nano-factory
 
-A minimal npm package that turns GitHub issues into pull requests. You install it in a repository and it runs in the background as a daemon: every `poll_seconds` (60 by default) it looks for issues labelled `factory-ready` and runs a deterministic pipeline of steps on each one. Steps that need judgement are carried out by AI agents you define, inside whichever harness you use (for example Claude Code).
+**Label a GitHub issue, get a pull request.**
 
-> **Status:** early development. Every command below is implemented and covered by the test suite (`npm test`). Only the `claude` harness is verified; `codex` and `custom` are not (see Requirements). Open work is tracked under [#1](https://github.com/N4N1T0/nano-factory/issues/1). The full design is in [`docs/handoff-diseno.md`](docs/handoff-diseno.md) and the vocabulary in [`GLOSSARY.md`](GLOSSARY.md). The CLI's messages are in English.
+[![npm](https://img.shields.io/npm/v/nano-factory)](https://www.npmjs.com/package/nano-factory)
+[![CI](https://github.com/N4N1T0/nano-factory/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/N4N1T0/nano-factory/actions/workflows/ci.yml)
+[![Node](https://img.shields.io/node/v/nano-factory)](package.json)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+
+[How it works](#how-it-works) · [Install](#install) · [Usage](#usage) · [Configuration](#configuration) · [Labels](#labels) · [Security](#security-and-limitations) · [Contributing](#contributing)
+
+</div>
+
+nano-factory is a minimal npm CLI that runs as a background daemon in your repository:
+
+1. Every `poll_seconds` (60 by default) it looks for issues labelled `factory-ready`.
+2. It runs a deterministic pipeline of steps on each one.
+3. Steps that need judgement are carried out by AI agents you define, inside whichever harness you use (for example Claude Code).
+
+> [!NOTE]
+> **Early development.** Every command below is implemented and covered by the test suite (`npm test`). Only the `claude` harness is verified; `codex` and `custom` are not (see [Requirements](#requirements)). Open work is tracked under [#1](https://github.com/N4N1T0/nano-factory/issues/1). The full design is in [`docs/handoff-diseno.md`](docs/handoff-diseno.md) and the vocabulary in [`GLOSSARY.md`](GLOSSARY.md). The CLI's messages are in English.
 
 ## How it works
 
+```mermaid
+flowchart TD
+    ready([factory-ready]) -->|"claim: remove ready,<br>add factory-in-progress"| wt["Worktree in .factory/work/issue-N<br>(branch factory/issue-N) + setup, e.g. npm ci"]
+    wt --> triage
+    triage -->|needs_info| info([comment + factory-needs-info])
+    triage --> research
+    research -->|plan.md| implement
+    implement --> review
+    review --> gates["gates (command)"]
+    gates --> ship["ship (agent drafts)"]
+    review -.->|fail: on_fail| implement
+    gates -.->|fail: on_fail| implement
+    ship --> pr["commit, push, PR (code)"]
+    pr --> done([factory-review])
 ```
-factory-ready
-   │  claim: remove ready and add factory-in-progress
-   ▼
-factory-in-progress ──► worktree in .factory/work/issue-N (branch factory/issue-N)
-   │                       + setup (e.g. npm ci)
-   ├─ triage ── needs_info ──► comment + factory-needs-info (end)
-   ├─ research ──► plan.md
-   ├─ implement ◄────────────┐ on_fail
-   ├─ review ─── fail ───────┤
-   ├─ gates (command) ─ fail ┤
-   └─ ship (agent drafts) ──► commit, push, PR (code)
-   ▼
-factory-review (success)  |  factory-failed (error, with comment and log)
-```
+
+Any error ends in `factory-failed`, with a comment and the log.
 
 - **State lives in GitHub labels.** No database.
 - **GitHub via `gh`.** No tokens of its own: it inherits `gh auth login` or `GH_TOKEN`.
@@ -56,25 +78,111 @@ factory stop
 
 | Command | What it does |
 | --- | --- |
-| `factory init [--harness claude\|codex\|custom] [--repo owner/repo] [--setup CMD,...] [--gates CMD,...] [--command TEMPLATE] [--agents DIR] [--skills DIR] [--yes] [--force]` | Sets up the repo. Asks on stdin for whatever is not given as a flag, proposing detected values as defaults (see below). `--yes` / `-y` asks nothing and accepts every detected or default value. Without `--force` it does not overwrite existing files or `factory.yaml`. `--agents` only accepts the harness folder; `--command` only applies to `custom`. |
-| `factory start` / `factory stop` | `start` runs the preflight, then starts the background daemon, which logs what it watches (`Watching owner/repo for issues labelled factory-ready every 60s.`). `stop` sends SIGTERM to it and removes the PID file. PID in `.factory/factory.pid`, log in `.factory/factory.log`. One daemon per clone: `start` refuses while one is alive. |
-| `factory list` | Lists running daemons across repos: PID, repo, uptime and path. Works from any folder. Reads the index in `~/.factory/daemons/` and drops entries of dead daemons. |
-| `factory run [--limit <N>]` | Daemon in the foreground: creates missing labels, moves orphaned issues to `factory-failed`, then polls every `poll_seconds`. With `--limit` it exits with 0 after `N` executions, whatever their outcome; the other ready issues keep their label. |
-| `factory <number> [--force]` | Runs one issue by hand. `--force` retries one stuck in in-progress, starting from a clean branch, and also updates an open PR. |
-| `factory <number> --dry-run` | Shows the plan, template, mentions and preflight without changing anything. |
+| `factory init` | Sets up the repo. |
+| `factory start` / `factory stop` | Starts or stops the background daemon. |
+| `factory list` | Lists running daemons across repos. |
+| `factory run [--limit <N>]` | Runs the daemon in the foreground. |
+| `factory <number> [--force]` | Runs one issue by hand. |
+| `factory <number> --dry-run` | Shows what a run would do, without changing anything. |
 | `factory labels [--dry-run]` | Creates any missing labels. |
-| `factory retro [--dry-run]` | Has the retro agent look back over the finished executions since the last retro (at most `retro.every`) and opens a PR with the improvements it proposes to the agents, skills and PR template (never to their permissions). It refuses while a retro PR is open. `--dry-run` only lists the executions. |
-| `factory cleanup [--dry-run]` | Removes worktrees and `factory/issue-N` and `factory/retro-*` branches (local and on origin) whose PR was merged at least `cleanup.after_hours` ago. Works even with `cleanup.enabled: false`. |
-| `factory usage [--issue <N>] [--since <date>] [--json]` | Prints totals by agent, by step and overall from every `usage.jsonl` under `.factory/work/executions/` and `.factory/work/retros/`: attempts, duration, tokens and estimated cost. Values the harness did not report show as "not available". `--issue` keeps one issue, `--since` keeps attempts from that ISO date on, `--json` prints the same totals as JSON. Also lists the log file of each issue (`.factory/logs/issue-N.log`, appended on every run; each run ends with a one-line `#N summary:`). |
-| `factory update [--dry-run]` | Updates the global install it runs from to the latest version on npm (`npm install -g --prefix <its prefix> nano-factory@latest`); does nothing if already on it. Running daemons keep the old version until restarted. `--dry-run` only shows what it would install. |
+| `factory retro [--dry-run]` | Opens a PR with improvements to agents, skills and PR template. |
+| `factory cleanup [--dry-run]` | Removes worktrees and branches of merged PRs. |
+| `factory usage [--issue <N>] [--since <date>] [--json]` | Prints usage totals: attempts, duration, tokens and estimated cost. |
+| `factory update [--dry-run]` | Updates the global install. |
 | `factory --version` / `-v` | Prints the installed version. |
 | `factory help` | Prints the usage. |
 
+### Command reference
+
+<details>
+<summary><code>factory init</code></summary>
+
+```text
+factory init [--harness claude|codex|custom] [--repo owner/repo] [--setup CMD,...] [--gates CMD,...] [--command TEMPLATE] [--agents DIR] [--skills DIR] [--yes] [--force]
+```
+
+Sets up the repo. Asks on stdin for whatever is not given as a flag, proposing detected values as defaults (see below). `--yes` / `-y` asks nothing and accepts every detected or default value. Without `--force` it does not overwrite existing files or `factory.yaml`. `--agents` only accepts the harness folder; `--command` only applies to `custom`.
+
+</details>
+
+<details>
+<summary><code>factory start</code> / <code>factory stop</code></summary>
+
+`start` runs the preflight, then starts the background daemon, which logs what it watches (`Watching owner/repo for issues labelled factory-ready every 60s.`). `stop` sends SIGTERM to it and removes the PID file. PID in `.factory/factory.pid`, log in `.factory/factory.log`. One daemon per clone: `start` refuses while one is alive.
+
+</details>
+
+<details>
+<summary><code>factory list</code></summary>
+
+Lists running daemons across repos: PID, repo, uptime and path. Works from any folder. Reads the index in `~/.factory/daemons/` and drops entries of dead daemons.
+
+</details>
+
+<details>
+<summary><code>factory run [--limit &lt;N&gt;]</code></summary>
+
+Daemon in the foreground: creates missing labels, moves orphaned issues to `factory-failed`, then polls every `poll_seconds`. With `--limit` it exits with 0 after `N` executions, whatever their outcome; the other ready issues keep their label.
+
+</details>
+
+<details>
+<summary><code>factory &lt;number&gt; [--force]</code></summary>
+
+Runs one issue by hand. `--force` retries one stuck in in-progress, starting from a clean branch, and also updates an open PR.
+
+</details>
+
+<details>
+<summary><code>factory &lt;number&gt; --dry-run</code></summary>
+
+Shows the plan, template, mentions and preflight without changing anything.
+
+</details>
+
+<details>
+<summary><code>factory retro [--dry-run]</code></summary>
+
+Has the retro agent look back over the finished executions since the last retro (at most `retro.every`) and opens a PR with the improvements it proposes to the agents, skills and PR template (never to their permissions). It refuses while a retro PR is open. `--dry-run` only lists the executions.
+
+</details>
+
+<details>
+<summary><code>factory cleanup [--dry-run]</code></summary>
+
+Removes worktrees and `factory/issue-N` and `factory/retro-*` branches (local and on origin) whose PR was merged at least `cleanup.after_hours` ago. Works even with `cleanup.enabled: false`.
+
+</details>
+
+<details>
+<summary><code>factory usage [--issue &lt;N&gt;] [--since &lt;date&gt;] [--json]</code></summary>
+
+Prints totals by agent, by step and overall from every `usage.jsonl` under `.factory/work/executions/` and `.factory/work/retros/`: attempts, duration, tokens and estimated cost. Values the harness did not report show as "not available". `--issue` keeps one issue, `--since` keeps attempts from that ISO date on, `--json` prints the same totals as JSON. Also lists the log file of each issue (`.factory/logs/issue-N.log`, appended on every run; each run ends with a one-line `#N summary:`).
+
+</details>
+
+<details>
+<summary><code>factory update [--dry-run]</code></summary>
+
+Updates the global install it runs from to the latest version on npm (`npm install -g --prefix <its prefix> nano-factory@latest`); does nothing if already on it. Running daemons keep the old version until restarted. `--dry-run` only shows what it would install.
+
+</details>
+
 Set `FACTORY_DEBUG=1` to see the full stack trace when a command fails.
+
+<details>
+<summary>What <code>factory init</code> detects</summary>
 
 `factory init` detects what it can and says where each value came from. The repo comes from `gh repo view`, then the `origin` remote. In a Node project it reads the root `package.json` only (no workspaces): `setup` from the lockfile (`pnpm-lock.yaml`, then `yarn.lock`, then `package-lock.json`, giving `pnpm install --frozen-lockfile`, `yarn install --frozen-lockfile` or `npm ci`) and gates from the scripts `typecheck`, `check` (or `lint` when there is no `check`) and `test`, written for the detected package manager. `build` is never added, and nothing is invented: with no recognised script the prompt stays `[none]`. `--repo`, `--setup` and `--gates` win over detection, even when empty. A repo that already has `factory.yaml` is not detected or rewritten.
 
+</details>
+
+<details>
+<summary>Preflight checks before starting</summary>
+
 Before starting, the preflight checks `gh` authentication and push permission, that the base branch exists, the labels, and that the PR template, `.gitattributes` and agents are on the base branch. It also checks the reviewer mentions. A failed check stops `start`; a warning does not.
+
+</details>
 
 ## Configuration
 
@@ -109,7 +217,12 @@ output:
 
 Mentions are quoted: in YAML an unquoted value cannot start with `@`. Agents are defined as files in the harness's folder (e.g. `.claude/agents/`); the YAML only maps steps to agents. Full example in section 6 of the [design](docs/handoff-diseno.md).
 
+<details>
+<summary>Other keys</summary>
+
 Other keys: `workdir` (default `.factory/work`); `harness_command` (the command template, required with `harness: custom`); `labels` (rename any of the five labels); `pipeline.step_timeout_minutes` (default 30) and per-step `timeout_minutes`; `cleanup` (see [Clean-up](#clean-up)); and `retro` (`enabled: false`, `every: 10`, `agent: retro` by default), the block of the retro: with `enabled: true` the daemon runs one between issues once `every` executions are pending; `factory retro` runs one by hand. `output` takes booleans only (`on`/`off` are rejected); artifacts keep the full agent stream whatever `verbose` says.
+
+</details>
 
 ### Evidence on `pass`
 
@@ -165,11 +278,16 @@ The tests drive the `factory` binary as a subprocess with fake `gh` and `claude`
 
 Contributions are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a PR: it covers the design documents to read first, the ground rules (one dependency, GitHub only via `gh`, state only in labels), languages, tests and how a change is verified. Open tickets live under [#1](https://github.com/N4N1T0/nano-factory/issues/1).
 
-Use the issue templates for bugs, feature requests and tickets. Report security problems privately as described in [`SECURITY.md`](SECURITY.md).
+Use the issue templates for bugs, feature requests and tickets.
+
+> [!IMPORTANT]
+> Report security problems privately, as described in [`SECURITY.md`](SECURITY.md).
 
 ## Security and limitations
 
-- Only a `factory-ready` added by someone with write permission counts. Even so, the issue text reaches the agent.
+> [!WARNING]
+> Only a `factory-ready` added by someone with write permission counts. Even so, **the issue text reaches the agent**.
+
 - If the daemon dies, on start-up it moves orphaned issues to `factory-failed`. Retry with `factory <number> --force`.
 - One issue at a time. PR comments are not processed: after `factory-review`, iterate by hand.
 

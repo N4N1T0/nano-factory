@@ -60,6 +60,12 @@ function buildTemplate(dir) {
   mkdirSync(repo, { recursive: true });
   gitIn(dir, 'init', '-q', '--bare', '-b', 'main', origin);
   gitIn(repo, 'init', '-q', '-b', 'main');
+  // A background `git maintenance` would drop its lock file while a sandbox is being copied.
+  for (const dir of [origin, repo]) {
+    gitIn(dir, 'config', 'maintenance.auto', 'false');
+    gitIn(dir, 'config', 'receive.autogc', 'false');
+    gitIn(dir, 'config', 'gc.auto', '0');
+  }
   gitIn(repo, 'commit', '-q', '--allow-empty', '-m', 'initial');
   gitIn(repo, 'remote', 'add', 'origin', origin);
   gitIn(repo, 'push', '-q', '-u', 'origin', 'main');

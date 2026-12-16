@@ -108,7 +108,7 @@ output:
 
 Mentions are quoted: in YAML an unquoted value cannot start with `@`. Agents are defined as files in the harness's folder (e.g. `.claude/agents/`); the YAML only maps steps to agents. Full example in section 6 of the [design](docs/handoff-diseno.md).
 
-Other keys: `workdir` (default `.factory/work`); `harness_command` (the command template, required with `harness: custom`); `labels` (rename any of the five labels); `pipeline.step_timeout_minutes` (default 30) and per-step `timeout_minutes`; and `cleanup` (see [Clean-up](#clean-up)). `output` takes booleans only (`on`/`off` are rejected); artifacts keep the full agent stream whatever `verbose` says.
+Other keys: `workdir` (default `.factory/work`); `harness_command` (the command template, required with `harness: custom`); `labels` (rename any of the five labels); `pipeline.step_timeout_minutes` (default 30) and per-step `timeout_minutes`; `cleanup` (see [Clean-up](#clean-up)); and `retro` (`enabled: false`, `every: 10`, `agent: retro` by default), the block of the retro, which does not run yet. `output` takes booleans only (`on`/`off` are rejected); artifacts keep the full agent stream whatever `verbose` says.
 
 ### Evidence on `pass`
 

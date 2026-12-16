@@ -51,7 +51,7 @@ A minimal npm package that is installed in a GitHub repository and runs in the b
 | Skills | Five skills from `mattpocock/skills` (MIT, copyright Matt Pocock) live in `templates/skills/`, with their licence in `templates/skills/NOTICE.md`: `code-review`, `research`, `implement`, `tdd` and `pr`. `init` copies them by default to `.claude/skills/`, with the same no-overwrite rule as the agents, so they are committed on the base branch and reach the worktrees. `diagnosing-bugs` and `writing-for-agents` are not used. Each agent asks for its skill by name in its body (not in the frontmatter). Overrides, written in the agent body and not in the skill copy: no sub-agents, no questions to the user, and nothing written into the repo. `implement` uses `tdd`. `review` uses `code-review` on the two axes (Standards and Spec) with reference point `origin/<base>`, read from `context.md`; it only runs git read-only commands and writes `review.md` (the full report) besides `review.json`. `ship` uses `pr` for the wording, and `validateShip` keeps checking `Closes #N` and the mentions. |
 | Usage | Each attempt of a step (agent or command, including failed and timed-out ones) appends one *usage record* to `usage.jsonl` in its execution directory. Loop-backs add records; none is overwritten. Tokens, turns, cost and permission denials come from the `result` event of the stream-json output, read from the stdout that `spawnStream` returns. Fields the attempt did not report are `null`, shown as "not available", never 0. `cost_usd` is the estimate Claude Code reports, not a bill. Codex and custom report no cost. `factory usage` reads the files directly, with no global index, and shows totals by agent and by step (`--issue <N>`, `--since <date>`, `--json`). Local only in v1: nothing is published to GitHub. |
 | Dry-run | Implemented (#2): shows the issue, the plan and the template without changing anything. Mentions with their source, the ship context block and the preflight arrive with #3. Never touches labels or worktrees, and never runs agents. |
-| Retro | Decided on 15 December 2026; not implemented yet (see §14). Off by default: `retro:` block with `enabled`, `every` (10) and `agent` (`retro`), outside `pipeline` because it is not a step and belongs to no issue. After `every` finished executions (`factory-review`, `factory-failed` or `factory-needs-info`; interrupted ones do not count, and a `--force` is another execution) an agent looks back over them and the code opens a PR. The daemon runs it between issues; `factory <number>` adds to the count without triggering it; it does not count towards `run --limit`. It may change only the harness's agents and skills folders and `.factory/pr-template.md`; changes to `factory.yaml` or permissions are only suggested in the PR body. Contract in §5. |
+| Retro | Decided on 15 December 2026; only the configuration, the agent template and the preflight check are implemented (see §14). Off by default: `retro:` block with `enabled`, `every` (10) and `agent` (`retro`), outside `pipeline` because it is not a step and belongs to no issue. After `every` finished executions (`factory-review`, `factory-failed` or `factory-needs-info`; interrupted ones do not count, and a `--force` is another execution) an agent looks back over them and the code opens a PR. The daemon runs it between issues; `factory <number>` adds to the count without triggering it; it does not count towards `run --limit`. It may change only the harness's agents and skills folders and `.factory/pr-template.md`; changes to `factory.yaml` or permissions are only suggested in the PR body. Contract in §5. |
 
 ## 3. Issue lifecycle
 
@@ -107,7 +107,7 @@ If the process dies with an issue in `factory-in-progress`, the next daemon star
 - Each retro has its own directory `.factory/work/retros/<timestamp>/`. Pending executions are those after the last retro there: no counter or separate state file. At most the `every` most recent are read; older ones are dropped. So on first activation, with `every` or more already on disk, the daemon runs one as soon as it is free.
 - While a retro PR is open, no other retro starts.
 - The code writes a summary per execution (outcome, loop-backs, verdicts with `reason`, permission denials, timeouts, duration, cost, paths to artifacts and streams), how the PRs of those issues ended (review comments, commits added by hand, closed without merge) and the last retro PR (title, body, comments, merged or not), so rejected proposals are not repeated.
-- The agent has `tools: Read, Glob, Grep, Write`. It writes each complete file it proposes to `proposed/<repo-relative path>` inside the retro directory, because `.claude/` is a protected path that `claude -p` cannot edit (from the Claude Code documentation; not verified locally). It can create and change files, not delete them.
+- The agent has `tools: Read, Glob, Grep, Write`. It writes each complete file it proposes to `proposed/<repo-relative path>` inside the retro directory (which reaches it in `FACTORY_RUN_DIR`), because `.claude/` is a protected path that `claude -p` cannot edit (from the Claude Code documentation; not verified locally). It can create and change files, not delete them.
 - It writes `retro.json` with a `verdict` and, when it proposes files, `title` and `body`. The code rejects any path outside the allowed ones (§2 Retro), copies the files into a worktree from `origin/<base>`, commits, pushes `factory/retro-<timestamp>` and runs `gh pr create` with `pr.reviewers` and `pr.draft`. No new labels. A `pass` with no proposed files opens no PR and is logged.
 - The prompt lets the agent describe patterns and cite issue numbers, but not paste log content into the PR. Only the prompt enforces this.
 - Timeout is `step_timeout_minutes`. A failed retro (timeout, `fail`, disallowed path, push error) is logged, consumes its batch and is not retried automatically. One interrupted by SIGINT/SIGTERM does not consume it.
@@ -158,6 +158,11 @@ pr:
   template: .factory/pr-template.md
   draft: false
   reviewers: ["@claude", "@copilot"]   # or auto, or none
+
+retro:               # see §5, Retro contract
+  enabled: false
+  every: 10
+  agent: retro
 
 output:
   verbose: true      # false: only start and verdict per step, plus failures
@@ -289,7 +294,7 @@ factory/
 │   └── harnesses/          (index.js, claude.js, codex.js, custom.js)
 ├── tests/                  (node:test; one seam: the factory process with fake gh and claude and a bare origin; see tests/README.md)
 └── templates/
-    ├── agents/             (triage.md, research.md, implement.md, review.md, ship.md)
+    ├── agents/             (triage.md, research.md, implement.md, review.md, ship.md, retro.md)
     ├── skills/             (code-review/, research/, implement/, tdd/, pr/, NOTICE.md)
     └── pr-template.md
 ```
@@ -306,7 +311,7 @@ The "PR delivery" block that ship receives includes: issue, branch, base, templa
 - Access to the repo and push permission.
 - The base branch exists.
 - Every configured label exists (warning if missing, suggesting `factory labels`).
-- The PR template and the agent files exist on the base branch (failure if not, because the worktree will not see them).
+- The PR template and the agent files (the retro's too, only with `retro.enabled`) exist on the base branch (failure if not, because the worktree will not see them).
 - `.gitattributes` exists on the base branch and has a `*` rule with `text=auto` and `eol=lf` (failure if not, so the end-of-line rule reaches the worktrees; the message says to run `factory init` or add the rule and commit it on the base branch).
 - Every mention exists as a user and is a collaborator on the repo. If it is not a user, warn that it may be an app or bot to check by hand.
 
@@ -331,7 +336,7 @@ Defaults: `factory-ready` (green), `factory-in-progress` (yellow), `factory-need
 ## 14. Open work
 
 - Usage records and `factory usage` (§2 Usage, §5, §8): ticket #89, under #1.
-- Retro (§2, §5, §8): not implemented; ticket #154, under #1. It adds `src/retro.js` and `templates/agents/retro.md`.
+- Retro (§2, §5, §8): ticket #154, under #1. Done: the `retro:` block, `init`, `templates/agents/retro.md` and the preflight check. Pending: `src/retro.js` (`factory retro`), the daemon trigger, the GitHub input and the clean-up.
 
 - Done (sub-issues of #1): #2 skeleton and dry-run, #3 preflight and labels, #4 verify the CLIs, #5 manual run with command steps, #6 agent steps with claude, #7 `on_fail` loops and read-only review, #8 ship and PR, #9 daemon, #10 `factory init`, #11 codex and custom adapters (unverified). Also done: #39 end of line and diff scope (see §2).
 - Done: #12, real end-to-end verification on the private repo `N4N1T0/nano-factory-e2e`: `factory init`, `--dry-run`, an issue through every step to `factory-review` with a correct PR (diff limited to research's `files`), a vague issue to `factory-needs-info` picked up by the daemon, and `start`/`stop`. Findings in §7.2 and §13.

@@ -75,6 +75,28 @@ const INVALID = [
     { ...BASE_CONFIG, output: { colour: true } },
     /unknown key `output.colour`/,
   ],
+  ['retro is not a map', { ...BASE_CONFIG, retro: true }, /`retro` must be a map/],
+  ['unknown key in retro', { ...BASE_CONFIG, retro: { each: 3 } }, /unknown key `retro.each`/],
+  [
+    'retro.enabled is not a boolean',
+    { ...BASE_CONFIG, retro: { enabled: 'yes' } },
+    /`retro.enabled` must be true or false/,
+  ],
+  [
+    'retro.every below 1',
+    { ...BASE_CONFIG, retro: { every: 0 } },
+    /`retro.every` must be a whole number > 0/,
+  ],
+  [
+    'retro.every with decimals',
+    { ...BASE_CONFIG, retro: { every: 1.5 } },
+    /`retro.every` must be a whole number > 0/,
+  ],
+  [
+    'retro.agent is empty',
+    { ...BASE_CONFIG, retro: { agent: '' } },
+    /`retro.agent` must be a non-empty string/,
+  ],
   ['no repo', { base: 'main' }, /`repo` is required/],
   ['unknown harness', { ...BASE_CONFIG, harness: 'cursor' }, /`harness` must be one of/],
   [

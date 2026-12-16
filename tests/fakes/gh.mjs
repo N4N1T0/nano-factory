@@ -214,19 +214,29 @@ if (is('issue', 'list')) {
   out('');
 } else if (is('pr', 'list')) {
   // Like the real gh: --state (open, closed, merged, all) and --head filter; --json picks fields.
-  const estado = (flag('--state') ?? 'open').toLowerCase();
+  const wantedState = (flag('--state') ?? 'open').toLowerCase();
   const head = flag('--head');
+  // Of --search, only the `head:<branch prefix>` qualifier.
+  const prefix = /head:(\S+)/.exec(flag('--search') ?? '')?.[1];
   const prs = (state.pulls ?? [])
     .map((p) => ({
       number: p.number,
+      url: p.url ?? null,
+      title: p.title ?? '',
+      body: p.body ?? '',
+      comments: p.comments ?? [],
+      reviews: p.reviews ?? [],
+      commits: p.commits ?? [],
+      isCrossRepository: p.isCrossRepository ?? false,
       headRefName: p.head?.ref ?? '',
       state: p.merged_at ? 'MERGED' : String(p.state ?? 'open').toUpperCase(),
       mergedAt: p.merged_at ?? null,
     }))
     .filter(
       (p) =>
-        (estado === 'all' || p.state.toLowerCase() === estado) &&
-        (head === undefined || p.headRefName === head),
+        (wantedState === 'all' || p.state.toLowerCase() === wantedState) &&
+        (head === undefined || p.headRefName === head) &&
+        (prefix === undefined || p.headRefName.startsWith(prefix)),
     );
   out(JSON.stringify(prs.map((p) => pick(p, flag('--json')))));
 } else if (is('repo', 'view')) {
@@ -266,7 +276,16 @@ function api(path) {
     if ((state.collaborators ?? []).includes(login)) out('');
     notFound(`Could not resolve to a collaborator: ${login}`);
   }
-  if (rest[0] === 'pulls') out(state.pulls ?? []);
+  // The inline review comments of a PR.
+  if (rest[0] === 'pulls' && rest[2] === 'comments') {
+    const pull = (state.pulls ?? []).find((p) => String(p.number) === rest[1]);
+    if (!pull) notFound(`Pull request not found: ${rest[1]}`);
+    out(pull.review_comments ?? []);
+  }
+  if (rest[0] === 'pulls') {
+    const wantedState = new URLSearchParams(path.split('?')[1]).get('state');
+    out((state.pulls ?? []).filter((p) => !wantedState || (p.state ?? 'open') === wantedState));
+  }
   if (rest[0] === 'issues' && rest[1] && rest[2] === 'events') {
     const n = rest[1];
     const issue = state.issues?.[n];

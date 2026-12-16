@@ -9,6 +9,7 @@ import { dryRun } from '../src/dry.js';
 import { init } from '../src/init.js';
 import { labelsCommand } from '../src/labels.js';
 import { logsFor } from '../src/log.js';
+import { dryRunRetro, runRetro } from '../src/retro.js';
 import { runManual } from '../src/run.js';
 import { update, version } from '../src/update.js';
 import { formatUsage, readUsage, summarise } from '../src/usage.js';
@@ -22,6 +23,7 @@ const USAGE = `Usage:
   factory <number> --dry-run
   factory labels [--dry-run]
   factory cleanup [--dry-run]
+  factory retro [--dry-run]
   factory usage [--issue <N>] [--since <date>] [--json]
   factory update [--dry-run]
   factory --version | -v
@@ -190,6 +192,22 @@ async function main(argv) {
       console.error(process.env.FACTORY_DEBUG ? err.stack : err.message);
       return 1;
     }
+  }
+
+  if (command === 'retro') {
+    const unknown = [...flags].filter((f) => f !== 'dry-run');
+    if (unknown.length || rest.length || flagValues.has('dry-run')) {
+      console.error(
+        `Invalid arguments: ${[...rest, ...unknown.map((f) => `--${f}`)].join(' ')}\n\n${USAGE}`,
+      );
+      return 1;
+    }
+    const config = loadConfig(cwd);
+    if (flags.has('dry-run')) {
+      dryRunRetro(config, { cwd });
+      return 0;
+    }
+    return ['failed', 'blocked'].includes((await runRetro(config, { cwd })).outcome) ? 1 : 0;
   }
 
   if (command === 'usage') {

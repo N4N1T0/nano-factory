@@ -106,9 +106,9 @@ export function preflight(config) {
     run(
       checks,
       () => {
-        const agents = [
-          ...new Set(config.pipeline.steps.filter((s) => s.type === 'agent').map((s) => s.agent)),
-        ];
+        const used = config.pipeline.steps.filter((s) => s.type === 'agent').map((s) => s.agent);
+        if (config.retro.enabled) used.push(config.retro.agent);
+        const agents = [...new Set(used)];
         const missing = agents.filter((a) => readBaseFile(repo, `${dir}/${a}.md`, base) === null);
         return missing.length === 0
           ? { status: 'ok', text: `agents in the base branch (${agents.length})` }

@@ -1,7 +1,7 @@
-// Per-issue lock with PID. Prevents two runs of the same issue from overlapping.
+// Lock with PID, per issue and for the retro. Prevents two runs of the same thing from overlapping.
 // Detects orphaned locks (PID no longer alive) and reuses them.
 
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export class LockError extends Error {
@@ -11,8 +11,16 @@ export class LockError extends Error {
   }
 }
 
-export function lockFile(workdir, number) {
-  return join(workdir, 'locks', `issue-${number}.lock`);
+// A lock is { name, held }: its file name and what to say when another process holds it.
+export const RETRO_LOCK = { name: 'retro', held: 'a retro is already running' };
+
+export const issueLock = (number) => ({
+  name: `issue-${number}`,
+  held: `issue ${number} is already locked`,
+});
+
+export function lockFile(workdir, { name }) {
+  return join(workdir, 'locks', `${name}.lock`);
 }
 
 // Returns true if the process with that PID is still alive.
@@ -27,32 +35,42 @@ export function pidAlive(pid) {
   }
 }
 
-// Acquires the lock for the issue. Throws LockError if another live process holds it.
-// If the lock is orphaned, overwrites it. Returns our own PID.
-export function acquireLock(workdir, number) {
-  const pid = process.pid;
-  const file = lockFile(workdir, number);
-  mkdirSync(join(workdir, 'locks'), { recursive: true });
-
-  if (existsSync(file)) {
-    const old = Number((readFileSync(file, 'utf8') || '').trim() || '0');
-    if (old && old !== pid && pidAlive(old)) {
-      throw new LockError(`issue ${number} is already locked (PID ${old})`);
-    }
+// PID written in a lock file; 0 if there is none.
+export function lockPid(workdir, lock) {
+  try {
+    return Number(readFileSync(lockFile(workdir, lock), 'utf8').trim()) || 0;
+  } catch (err) {
+    if (err.code === 'ENOENT') return 0;
+    throw err;
   }
-
-  writeFileSync(file, String(pid));
-  return pid;
 }
 
-// Releases (deletes) the issue's lock. Does not fail if it no longer exists.
-export function releaseLock(workdir, number) {
-  const file = lockFile(workdir, number);
-  if (existsSync(file)) {
+// Acquires the lock. Throws LockError if another live process holds it.
+// If the lock is orphaned, takes it over. Returns our own PID.
+export function acquireLock(workdir, lock) {
+  const pid = process.pid;
+  const file = lockFile(workdir, lock);
+  mkdirSync(join(workdir, 'locks'), { recursive: true });
+
+  for (;;) {
     try {
-      unlinkSync(file);
-    } catch {
-      // best effort
+      writeFileSync(file, String(pid), { flag: 'wx' }); // atomic: only one process creates it
+      return pid;
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err;
     }
+    const old = lockPid(workdir, lock);
+    if (old === pid) return pid;
+    if (old && pidAlive(old)) throw new LockError(`${lock.held} (PID ${old})`);
+    rmSync(file, { force: true });
+  }
+}
+
+// Releases (deletes) the lock. Does not fail if it no longer exists.
+export function releaseLock(workdir, lock) {
+  try {
+    rmSync(lockFile(workdir, lock), { force: true });
+  } catch {
+    // best effort
   }
 }

@@ -63,8 +63,9 @@ factory stop
 | `factory <number> [--force]` | Runs one issue by hand. `--force` retries one stuck in in-progress, starting from a clean branch, and also updates an open PR. |
 | `factory <number> --dry-run` | Shows the plan, template, mentions and preflight without changing anything. |
 | `factory labels [--dry-run]` | Creates any missing labels. |
-| `factory cleanup [--dry-run]` | Removes worktrees and `factory/issue-N` branches (local and on origin) of issues whose PR was merged at least `cleanup.after_hours` ago. Works even with `cleanup.enabled: false`. |
-| `factory usage [--issue <N>] [--since <date>] [--json]` | Prints totals by agent, by step and overall from every `usage.jsonl` under `.factory/work/executions/`: attempts, duration, tokens and estimated cost. Values the harness did not report show as "not available". `--issue` keeps one issue, `--since` keeps attempts from that ISO date on, `--json` prints the same totals as JSON. Also lists the log file of each issue (`.factory/logs/issue-N.log`, appended on every run; each run ends with a one-line `#N summary:`). |
+| `factory retro [--dry-run]` | Has the retro agent look back over the finished executions since the last retro (at most `retro.every`) and opens a PR with the improvements it proposes to the agents, skills and PR template (never to their permissions). It refuses while a retro PR is open. `--dry-run` only lists the executions. |
+| `factory cleanup [--dry-run]` | Removes worktrees and `factory/issue-N` and `factory/retro-*` branches (local and on origin) whose PR was merged at least `cleanup.after_hours` ago. Works even with `cleanup.enabled: false`. |
+| `factory usage [--issue <N>] [--since <date>] [--json]` | Prints totals by agent, by step and overall from every `usage.jsonl` under `.factory/work/executions/` and `.factory/work/retros/`: attempts, duration, tokens and estimated cost. Values the harness did not report show as "not available". `--issue` keeps one issue, `--since` keeps attempts from that ISO date on, `--json` prints the same totals as JSON. Also lists the log file of each issue (`.factory/logs/issue-N.log`, appended on every run; each run ends with a one-line `#N summary:`). |
 | `factory update [--dry-run]` | Updates the global install it runs from to the latest version on npm (`npm install -g --prefix <its prefix> nano-factory@latest`); does nothing if already on it. Running daemons keep the old version until restarted. `--dry-run` only shows what it would install. |
 | `factory --version` / `-v` | Prints the installed version. |
 | `factory help` | Prints the usage. |
@@ -108,7 +109,7 @@ output:
 
 Mentions are quoted: in YAML an unquoted value cannot start with `@`. Agents are defined as files in the harness's folder (e.g. `.claude/agents/`); the YAML only maps steps to agents. Full example in section 6 of the [design](docs/handoff-diseno.md).
 
-Other keys: `workdir` (default `.factory/work`); `harness_command` (the command template, required with `harness: custom`); `labels` (rename any of the five labels); `pipeline.step_timeout_minutes` (default 30) and per-step `timeout_minutes`; and `cleanup` (see [Clean-up](#clean-up)). `output` takes booleans only (`on`/`off` are rejected); artifacts keep the full agent stream whatever `verbose` says.
+Other keys: `workdir` (default `.factory/work`); `harness_command` (the command template, required with `harness: custom`); `labels` (rename any of the five labels); `pipeline.step_timeout_minutes` (default 30) and per-step `timeout_minutes`; `cleanup` (see [Clean-up](#clean-up)); and `retro` (`enabled: false`, `every: 10`, `agent: retro` by default), the block of the retro: with `enabled: true` the daemon runs one between issues once `every` executions are pending; `factory retro` runs one by hand. `output` takes booleans only (`on`/`off` are rejected); artifacts keep the full agent stream whatever `verbose` says.
 
 ### Evidence on `pass`
 
@@ -136,7 +137,7 @@ cleanup:
   interval_minutes: 60    # at most once per interval, the first time on start-up
 ```
 
-It only touches `factory/issue-N` branches and worktrees whose PR was merged. A PR closed without merging, a failed worktree or an issue whose lock is alive is left alone. Actions go to the daemon log or the command output, never to GitHub comments. `factory cleanup` runs one pass by hand, even with `enabled: false`; `--dry-run` only lists what it would remove.
+It only touches `factory/issue-N` and `factory/retro-*` branches and their worktrees whose PR was merged. A PR closed without merging, a failed worktree or an issue whose lock is alive is left alone. Actions go to the daemon log or the command output, never to GitHub comments. `factory cleanup` runs one pass by hand, even with `enabled: false`; `--dry-run` only lists what it would remove.
 
 ## Labels
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, symlinkSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -79,7 +80,9 @@ test('update from a global install installs into the prefix factory runs from', 
   mkdirSync(pkg, { recursive: true });
   for (const entry of ['package.json', 'bin', 'src', 'templates'])
     cpSync(join(ROOT, entry), join(pkg, entry), { recursive: true });
-  symlinkSync(join(ROOT, 'node_modules', 'yaml'), join(modules, 'yaml'), 'junction');
+  // Resolved like Node does: a git worktree has no node_modules of its own.
+  const yaml = dirname(createRequire(import.meta.url).resolve('yaml/package.json'));
+  symlinkSync(yaml, join(modules, 'yaml'), 'junction');
   s.env.FAKE_NPM_LATEST = '99.0.0';
 
   const r = spawnSync(process.execPath, [join(pkg, 'bin', 'factory.js'), 'update'], {

@@ -7,7 +7,7 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**/*.js", "**/*.mjs", "**/*.json", "!package-lock.json"]
+    "includes": ["**/*.js", "**/*.mjs", "**/*.json", "!package-lock.json", "!.claude"]
   },
   "formatter": {
     "enabled": true,

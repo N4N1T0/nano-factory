@@ -30,9 +30,9 @@ If you change a design decision, update the handoff in the same change.
 
 `npm test` and `npm run check` (Biome) must pass; CI runs both on every PR. Tests go through a single seam, the `factory` process (see `tests/README.md`). The one exception is `tests/fake-gh.test.mjs`, which tests the `gh` fake's own contract (the doubles, not the product); product behaviour is still tested through `factory`.
 
-External CLI flags (`claude --agent`, `--verbose`, `--output-format stream-json`, `codex exec` with stdin, `tools:` in frontmatter) are unconfirmed: check them with `--help` on the installed version before relying on them.
+External CLI flags (`claude --agent`, `--verbose`, `--output-format stream-json`, `codex exec` with stdin, `tools:` in frontmatter) are unconfirmed: check them with `--help` on the installed version before relying on them. The same goes for what `claude -p` may write (`.claude/` is denied): the fake `claude` in the tests enforces no permissions, so verify with the real CLI.
 
-A change is done when `factory <number> --dry-run` passes against a test repo and, if it touches the pipeline, a real issue goes through the cycle to `factory-review` or the expected failure.
+A change is done when `factory <number> --dry-run` passes against a test repo and, if it touches the pipeline, a real issue goes through the cycle to `factory-review` or the expected failure. The test repo is the private `N4N1T0/nano-factory-e2e-v2`.
 
 ## Agent skills
 

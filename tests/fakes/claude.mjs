@@ -14,6 +14,8 @@
 //                                                // so the factory cannot append to that file
 //   "hang": true,                                // never exits (timeout)
 //   "edit": { "path": "content" },               // writes files in the cwd (worktree)
+//   "output": { "path": "content" },             // writes files in the run dir (FACTORY_RUN_DIR)
+//   "killFactory": true,                         // kills the factory that launched it, then exits
 //   "exit": 0,                                   // exit code
 //   "stream": [ { ... }, ... ],                  // extra stream-json events, as is
 //   "text": "...",                               // final text of the agent (assistant event)
@@ -68,6 +70,17 @@ for (const [path, content] of Object.entries(action.edit ?? {})) {
   const target = join(process.cwd(), path);
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, content);
+}
+
+for (const [path, content] of Object.entries(action.output ?? {})) {
+  const target = join(process.env.FACTORY_RUN_DIR, path);
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, content);
+}
+
+if (action.killFactory) {
+  process.kill(process.ppid, 'SIGKILL');
+  process.exit(0);
 }
 
 if (action.hang) {

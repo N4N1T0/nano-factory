@@ -103,8 +103,9 @@ function recordUsage(execDir, record, prefix, number) {
   }
 }
 
-function timestamp() {
-  return new Date().toISOString().replace(/[:.]/g, '-').replace(/T/, '-').slice(0, 19); // 2026-12-02-12-00-00
+export function timestamp() {
+  // 2026-12-02-12-00-00-000: milliseconds, so that two runs never share a directory.
+  return new Date().toISOString().replace(/[:.]/g, '-').replace(/T/, '-').slice(0, 23);
 }
 
 // Directory of the issue's worktree.
@@ -165,6 +166,95 @@ async function runCommandStep(step, { worktree: wd, execDir, env }) {
   return { verdict: 'pass', log: '', exitCode: 0 };
 }
 
+// Launches an agent through the harness adapter in `worktree`, with context.md of `execDir` as
+// prompt, and streams its output. Returns null if it ran to the end, or the failed verdict.
+// Shared by the pipeline steps and the retro.
+export async function launchAgent({
+  step,
+  agent,
+  worktree: wd,
+  execDir,
+  env,
+  harnessName,
+  harnessCommand,
+  timeoutMs,
+  verbose,
+  report,
+  emit,
+}) {
+  const adapter = harness(harnessName);
+  if (!adapter?.command) {
+    return {
+      verdict: 'fail',
+      log: `there is no agent command for harness "${harnessName ?? 'claude'}"`,
+    };
+  }
+
+  // The agent file lives in the harness folder inside the worktree.
+  const agentsDir = adapter.dirs?.agents;
+  let launch;
+  try {
+    launch = adapter.command({
+      agentName: agent,
+      agentFile: agentsDir ? joinPath(wd, agentsDir, `${agent}.md`) : null,
+      promptFile: joinPath(execDir, 'context.md'),
+      permissionsFile: adapter.permissions ? joinPath(wd, adapter.permissions) : null,
+      template: harnessCommand,
+    });
+  } catch (err) {
+    return { verdict: 'fail', log: err.message };
+  }
+
+  // A command with shell (custom) runs as is; the others resolve their binary
+  // (FACTORY_<NAME>_BIN replaces the binary in the tests).
+  const resolved = launch.shell ? launch : binCommand(launch.cmd, launch.args);
+
+  let raw = openStreamDump(execDir, step);
+  let r;
+  try {
+    r = await spawnStream({
+      cmd: resolved.cmd,
+      args: resolved.args,
+      stdin: launch.stdin,
+      shell: launch.shell === true,
+      cwd: wd,
+      env,
+      timeoutMs,
+      onLine: (line) => {
+        if (raw !== null) {
+          try {
+            writeSync(raw, `${line}\n`);
+          } catch {
+            closeSync(raw);
+            raw = null;
+          }
+        }
+        const formatted = adapter.formatLine
+          ? adapter.formatLine(line, { verbose })
+          : verbose
+            ? line
+            : null;
+        if (formatted === null) return; // the formatter hides the line
+        emit(formatted);
+      },
+    });
+  } finally {
+    if (raw !== null) closeSync(raw);
+  }
+
+  if (r.interrupted) throw new InterruptedError();
+
+  if (report) report.usage = !r.timedOut ? adapter.usage(r.stdout) : null;
+
+  if (r.timedOut) {
+    return { verdict: 'fail', log: `step "${step}" timed out`, timedOut: true };
+  }
+  if (r.code !== 0) {
+    return { verdict: 'fail', log: `the agent exited with code ${r.code}\n${r.stderr || ''}` };
+  }
+  return null;
+}
+
 // `report` receives what the harness reported about the attempt (`usage`, see usage.js);
 // a timed-out attempt reports nothing, whatever it printed before being killed.
 async function runAgentStep(
@@ -181,84 +271,24 @@ async function runAgentStep(
     report,
   },
 ) {
-  const adapter = harness(harnessName);
-  if (!adapter?.command) {
-    return {
-      verdict: 'fail',
-      log: `there is no agent command for harness "${harnessName ?? 'claude'}"`,
-    };
-  }
-
   // Captures the worktree state before the step to detect unauthorized edits.
   const statusBefore = git(['status', '--porcelain'], { cwd: wd }).stdout;
 
-  // The agent file lives in the harness folder inside the worktree.
-  const agentsDir = adapter.dirs?.agents;
-  let launch;
-  try {
-    launch = adapter.command({
-      agentName: step.agent,
-      agentFile: agentsDir ? joinPath(wd, agentsDir, `${step.agent}.md`) : null,
-      promptFile: joinPath(execDir, 'context.md'),
-      permissionsFile: adapter.permissions ? joinPath(wd, adapter.permissions) : null,
-      template: harnessCommand,
-    });
-  } catch (err) {
-    return { verdict: 'fail', log: err.message };
-  }
-
-  // A command with shell (custom) runs as is; the others resolve their binary
-  // (FACTORY_<NAME>_BIN replaces the binary in the tests).
-  const resolved = launch.shell ? launch : binCommand(launch.cmd, launch.args);
-
   const prefix = `#${number} [${step.name}]`;
-  let raw = openStreamDump(execDir, step.name);
-  let r;
-  try {
-    r = await spawnStream({
-      cmd: resolved.cmd,
-      args: resolved.args,
-      stdin: launch.stdin,
-      shell: launch.shell === true,
-      cwd: wd,
-      env,
-      timeoutMs: step.timeout_minutes * 60 * 1000,
-      onLine: (line) => {
-        if (raw !== null) {
-          try {
-            writeSync(raw, `${line}\n`);
-          } catch {
-            closeSync(raw);
-            raw = null;
-          }
-        }
-        const formatted = adapter.formatLine
-          ? adapter.formatLine(line, { verbose })
-          : verbose
-            ? line
-            : null;
-        if (formatted === null) return; // the formatter hides the line
-        say(number, `${prefix} ${formatted}`);
-      },
-    });
-  } finally {
-    if (raw !== null) closeSync(raw);
-  }
-
-  if (r.interrupted) throw new InterruptedError();
-
-  if (report) report.usage = !r.timedOut ? adapter.usage(r.stdout) : null;
-
-  if (r.timedOut) {
-    return {
-      verdict: 'fail',
-      log: `step "${step.name}" timed out`,
-      timedOut: true,
-    };
-  }
-  if (r.code !== 0) {
-    return { verdict: 'fail', log: `the agent exited with code ${r.code}\n${r.stderr || ''}` };
-  }
+  const failure = await launchAgent({
+    step: step.name,
+    agent: step.agent,
+    worktree: wd,
+    execDir,
+    env,
+    harnessName,
+    harnessCommand,
+    timeoutMs: step.timeout_minutes * 60 * 1000,
+    verbose,
+    report,
+    emit: (line) => say(number, `${prefix} ${line}`),
+  });
+  if (failure) return failure;
 
   recoverArtifacts({ worktree: wd, execDir, step: step.name, prefix, number });
 
@@ -290,11 +320,10 @@ async function runAgentStep(
   return verdict;
 }
 
-export async function processIssue(config, issue) {
+export async function processIssue(config, issue, execDir) {
   const workdir = resolve(config.workdir);
   const number = issue.number;
   const wtd = worktreeDirPath(workdir, number);
-  const execDir = execDirPath(workdir, number);
   mkdirSync(execDir, { recursive: true });
   throwIfStopping();
 

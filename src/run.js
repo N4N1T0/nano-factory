@@ -6,8 +6,9 @@ import { InterruptedError, stopRequested } from './interrupt.js';
 import { configuredLabels } from './labels.js';
 import { acquireLock, releaseLock } from './lock.js';
 import { endRunLog, say, startRunLog, summaryLine } from './log.js';
-import { oneLine, processIssue, worktreeDirPath } from './pipeline.js';
+import { execDirPath, oneLine, processIssue, worktreeDirPath } from './pipeline.js';
 import { branchFor, openPr, prOpen, resolveReviewers, validateShip } from './pr.js';
+import { recordOutcome } from './retro.js';
 
 export function labelNames(config) {
   return configuredLabels(config);
@@ -97,9 +98,10 @@ export async function executeIssue(config, issue, { force = false, onClaim } = {
       return { result: { outcome: 'failed' }, issue };
     }
 
+    const execDir = execDirPath(resolve(config.workdir), number);
     let result;
     try {
-      result = await processIssue(config, issue);
+      result = await processIssue(config, issue, execDir);
     } catch (err) {
       if (err instanceof InterruptedError) {
         const done = recoverInterrupted(config, number);
@@ -116,7 +118,9 @@ export async function executeIssue(config, issue, { force = false, onClaim } = {
       finish(config, number, result);
       done = { result, issue };
     }
-    announce(number, { ...result, ...done.result }, started);
+    const final = { ...result, ...done.result };
+    recordOutcome(execDir, number, final, started);
+    announce(number, final, started);
     return done;
   } finally {
     endRunLog(number);

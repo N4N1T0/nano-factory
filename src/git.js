@@ -43,8 +43,9 @@ export function snapshotTree(dir) {
   }
 }
 
-export function commitAll(dir, title, { name, email }) {
-  const add = git(['add', '-A'], { cwd: dir });
+// With `paths`, only those are committed, even if ignored; without, everything in the worktree.
+export function commitAll(dir, title, { name, email }, paths) {
+  const add = git(paths ? ['add', '-f', '--', ...paths] : ['add', '-A'], { cwd: dir });
   if (add.code !== 0) throw new Error(`could not run git add: ${add.stderr}`);
   const commit = git(['commit', '-m', `factory: ${title}`], {
     cwd: dir,

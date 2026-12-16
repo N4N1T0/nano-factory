@@ -24,25 +24,29 @@ export function appendUsage(execDir, record) {
   appendFileSync(usagePath(execDir), `${JSON.stringify(record)}\n`);
 }
 
-// Every record under <workdir>/executions/<N>/<execution>/usage.jsonl. Unparseable lines
-// (an append cut short by a crash) are skipped.
-export function readUsage(workdir) {
-  const root = join(workdir, 'executions');
-  if (!existsSync(root)) return [];
+// Records of one execution (or retro) directory. Unparseable lines (an append cut short by a
+// crash) are skipped.
+export function readUsageFile(dir) {
+  const file = usagePath(dir);
+  if (!existsSync(file)) return [];
   const records = [];
-  for (const issue of readdirSync(root)) {
-    for (const execution of readdirSync(join(root, issue))) {
-      const file = join(root, issue, execution, 'usage.jsonl');
-      if (!existsSync(file)) continue;
-      for (const line of readFileSync(file, 'utf8').split('\n')) {
-        if (!line.trim()) continue;
-        try {
-          records.push(JSON.parse(line));
-        } catch {}
-      }
-    }
+  for (const line of readFileSync(file, 'utf8').split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      records.push(JSON.parse(line));
+    } catch {}
   }
   return records;
+}
+
+const subdirs = (dir) => (existsSync(dir) ? readdirSync(dir) : []).map((name) => join(dir, name));
+
+// Every record under <workdir>/executions/<N>/<execution>/ and <workdir>/retros/<timestamp>/.
+export function readUsage(workdir) {
+  return [
+    ...subdirs(join(workdir, 'executions')).flatMap(subdirs),
+    ...subdirs(join(workdir, 'retros')),
+  ].flatMap(readUsageFile);
 }
 
 const SUMMED = [
@@ -105,7 +109,10 @@ function markLoopBacks(records) {
 // loop-backs reached `maxIterations`. Records must be in file order, as readUsage returns them.
 export function summarise(records, maxIterations) {
   const marked = markLoopBacks(records);
-  const exhausted = marked.filter((r) => (r.iteration ?? 0) >= maxIterations).map((r) => r.issue);
+  // A retro belongs to no issue.
+  const exhausted = marked
+    .filter((r) => r.issue !== null && (r.iteration ?? 0) >= maxIterations)
+    .map((r) => r.issue);
   return {
     byAgent: groupBy(marked, (r) => r.agent || '(command)'),
     byStep: groupBy(marked, (r) => r.step),

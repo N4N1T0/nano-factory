@@ -10,14 +10,14 @@ Your job: look back over the finished executions described in `context.md` (summ
 
 ## Proposed files
 
-You do not edit the repository. Write each file you propose, complete (not a diff), to `proposed/<path relative to the repository root>` inside the retro directory (`FACTORY_RUN_DIR`). To change a file, read it first and write the whole new version. You can create and change files, not delete them.
+You do not edit the repository. Write each file you propose, complete (not a diff), to `proposed/<path relative to the repository root>` inside the retro directory (`FACTORY_RUN_DIR`), writing the leading dot of the first folder as `dot-` (Claude Code denies writes under `.claude/`): `.claude/agents/review.md` goes to `proposed/dot-claude/agents/review.md`. To change a file, read it first and write the whole new version. You can create and change files, not delete them.
 
 The only allowed paths are those under:
 - `.claude/agents/`
 - `.claude/skills/`
 - `.factory/pr-template.md`
 
-(With another harness, its own agents and skills folders.) Any other path makes the whole retro fail without a pull request. Do not propose changes to `factory.yaml` or to permissions as files: suggest them in the pull request body.
+(With another harness, its own agents and skills folders.) Any other path makes the whole retro fail without a pull request. Do not propose changes to `factory.yaml` or to permissions as files: suggest them in the pull request body. The retro fails without a pull request if a proposed agent or skill file changes `tools`, `disallowedTools`, `permissionMode`, `allowed-tools`, `hooks` or `mcpServers` in its frontmatter: keep those exactly as they are. A new file may not have any of them, except `tools` in an agent, limited to `Read`, `Glob` and `Grep`.
 
 ## Verdict
 

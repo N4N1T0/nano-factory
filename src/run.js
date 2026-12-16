@@ -4,7 +4,7 @@ import { removeWorktree } from './git.js';
 import { gh, ghJson, transicion } from './github.js';
 import { InterruptedError, stopRequested } from './interrupt.js';
 import { configuredLabels } from './labels.js';
-import { acquireLock, releaseLock } from './lock.js';
+import { acquireLock, issueLock, releaseLock } from './lock.js';
 import { endRunLog, say, startRunLog, summaryLine } from './log.js';
 import { execDirPath, oneLine, processIssue, worktreeDirPath } from './pipeline.js';
 import { branchFor, openPr, prOpen, resolveReviewers, validateShip } from './pr.js';
@@ -79,7 +79,7 @@ export async function executeIssue(config, issue, { force = false, onClaim } = {
   const number = issue.number;
   // A stop was requested before this issue was claimed: nothing to undo.
   if (stopRequested()) return { result: { outcome: 'interrupted' }, issue };
-  acquireLock(config.workdir, number);
+  acquireLock(config.workdir, issueLock(number));
   const started = Date.now();
   startRunLog(config.workdir, number);
   if (config.output.separator) say(number, separatorLine(issue));
@@ -124,7 +124,7 @@ export async function executeIssue(config, issue, { force = false, onClaim } = {
     return done;
   } finally {
     endRunLog(number);
-    releaseLock(config.workdir, number);
+    releaseLock(config.workdir, issueLock(number));
   }
 }
 

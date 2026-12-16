@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { BASE_CONFIG, BIN, CLEAN_FILES, sandbox } from './helpers/sandbox.mjs';
@@ -106,6 +106,20 @@ test('the context carries the last retro PR, merged or not', (t) => {
   assert.match(context, /- ana:\n {4}> No, too slow\./);
   assert.doesNotMatch(context, /Older retro/);
   assert.match(context, /### Issue #7: no pull request/);
+});
+
+test('a gh error while reading the input blocks the retro and keeps the batch', (t) => {
+  const sb = setup(t, { pulls: [pull(2, 'factory/issue-7', MERGED)] });
+  sb.run(['7']);
+  const state = sb.ghState();
+  state.failOnce = { 'api repos/acme/widgets/pulls/2/comments?per_page=100': 'boom' };
+  writeFileSync(join(sb.dir, 'gh-state.json'), JSON.stringify(state));
+
+  const r = sb.run(['retro']);
+  assert.equal(r.code, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /\[retro\] not started: could not read the pull requests: .*boom/);
+  assert.equal(existsSync(retrosDir(sb)), false);
+  assert.match(sb.run(['retro', '--dry-run']).stdout, /#7 /);
 });
 
 for (const [name, opts, message] of [

@@ -122,7 +122,8 @@ export function openPr(config, issue, ship, { worktreeDir, force = false } = {})
   return createPr(config, { title: ship.title, body: ship.body, branch, reviewers });
 }
 
-// `gh pr create` for a pushed branch, with pr.draft. Returns { number, url }.
+// `gh pr create` for a pushed branch, with pr.draft. Returns { number, url }. An error thrown once
+// the PR exists carries `created: true`.
 export function createPr(config, { title, body, branch, reviewers }) {
   const [owner] = config.repo.split('/');
   const createArgs = [
@@ -142,6 +143,11 @@ export function createPr(config, { title, body, branch, reviewers }) {
   // `gh pr create` does not accept --json: it prints the PR URL to stdout.
   createArgs.push('-R', config.repo);
   const url = gh(createArgs).trim();
-  const created = ghJson(['pr', 'view', url, '-R', config.repo, '--json', 'number,url']);
-  return { number: created.number, url: created.url };
+  try {
+    const created = ghJson(['pr', 'view', url, '-R', config.repo, '--json', 'number,url']);
+    return { number: created.number, url: created.url };
+  } catch (err) {
+    err.created = true;
+    throw err;
+  }
 }

@@ -214,10 +214,10 @@ if (is('issue', 'list')) {
   out('');
 } else if (is('pr', 'list')) {
   // Like the real gh: --state (open, closed, merged, all) and --head filter; --json picks fields.
-  const estado = (flag('--state') ?? 'open').toLowerCase();
+  const wantedState = (flag('--state') ?? 'open').toLowerCase();
   const head = flag('--head');
   // Of --search, only the `head:<branch prefix>` qualifier.
-  const prefijo = /head:(\S+)/.exec(flag('--search') ?? '')?.[1];
+  const prefix = /head:(\S+)/.exec(flag('--search') ?? '')?.[1];
   const prs = (state.pulls ?? [])
     .map((p) => ({
       number: p.number,
@@ -234,9 +234,9 @@ if (is('issue', 'list')) {
     }))
     .filter(
       (p) =>
-        (estado === 'all' || p.state.toLowerCase() === estado) &&
+        (wantedState === 'all' || p.state.toLowerCase() === wantedState) &&
         (head === undefined || p.headRefName === head) &&
-        (prefijo === undefined || p.headRefName.startsWith(prefijo)),
+        (prefix === undefined || p.headRefName.startsWith(prefix)),
     );
   out(JSON.stringify(prs.map((p) => pick(p, flag('--json')))));
 } else if (is('repo', 'view')) {
@@ -283,8 +283,8 @@ function api(path) {
     out(pull.review_comments ?? []);
   }
   if (rest[0] === 'pulls') {
-    const estado = new URLSearchParams(path.split('?')[1]).get('state');
-    out((state.pulls ?? []).filter((p) => !estado || (p.state ?? 'open') === estado));
+    const wantedState = new URLSearchParams(path.split('?')[1]).get('state');
+    out((state.pulls ?? []).filter((p) => !wantedState || (p.state ?? 'open') === wantedState));
   }
   if (rest[0] === 'issues' && rest[1] && rest[2] === 'events') {
     const n = rest[1];

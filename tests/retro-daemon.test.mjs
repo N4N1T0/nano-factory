@@ -134,6 +134,20 @@ test('while a retro runs, neither the daemon nor `factory retro` starts another'
   assert.deepEqual(pending(sb), [7]);
 });
 
+test('the daemon logs a retro already running once', async (t) => {
+  const sb = setup(t, { retro: { enabled: true, every: 1 }, ready: [7] });
+  const locks = join(sb.repo, '.factory/work/locks');
+  mkdirSync(locks, { recursive: true });
+  writeFileSync(join(locks, 'retro.lock'), String(process.pid));
+  const d = daemon(sb);
+  try {
+    await until(() => polls(sb) >= 4, 'four polls');
+    assert.equal(d.output().match(/a retro is already running/g)?.length, 1, d.output());
+  } finally {
+    await d.stop();
+  }
+});
+
 // On Windows a signal sent with process.kill ends the process without running its handlers.
 const signals = { skip: process.platform === 'win32' && 'POSIX signals needed' };
 

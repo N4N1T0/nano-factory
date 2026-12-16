@@ -41,12 +41,13 @@ export function readUsageFile(dir) {
 
 const subdirs = (dir) => (existsSync(dir) ? readdirSync(dir) : []).map((name) => join(dir, name));
 
+// <workdir>/executions/<N>/<execution>/ and <workdir>/retros/<timestamp>/.
+export const executionDirs = (workdir) => subdirs(join(workdir, 'executions')).flatMap(subdirs);
+export const retroDirs = (workdir) => subdirs(join(workdir, 'retros'));
+
 // Every record under <workdir>/executions/<N>/<execution>/ and <workdir>/retros/<timestamp>/.
 export function readUsage(workdir) {
-  return [
-    ...subdirs(join(workdir, 'executions')).flatMap(subdirs),
-    ...subdirs(join(workdir, 'retros')),
-  ].flatMap(readUsageFile);
+  return [...executionDirs(workdir), ...retroDirs(workdir)].flatMap(readUsageFile);
 }
 
 const SUMMED = [

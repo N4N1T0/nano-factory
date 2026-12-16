@@ -6,11 +6,11 @@
 // to `factory-ready` and its worktree and local branch are deleted.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { removeWorktree } from './git.js';
 import { ghJson, listByLabel, transicion } from './github.js';
-import { lockFile, pidAlive } from './lock.js';
+import { issueLock, lockPid, pidAlive } from './lock.js';
 import { branchFor, prOpen } from './pr.js';
 import { RETRO_BRANCH_PREFIX } from './retro.js';
 
@@ -79,9 +79,7 @@ function prMerged(config, branch) {
 
 // Is there a live process holding the issue's lock?
 function lockAlive(workdir, number) {
-  const lock = lockFile(workdir, number);
-  if (!existsSync(lock)) return false;
-  const pid = Number((readFileSync(lock, 'utf8') || '').trim() || '0');
+  const pid = lockPid(workdir, issueLock(number));
   return pid > 0 && pidAlive(pid);
 }
 

@@ -1,5 +1,15 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { BASE_CONFIG, CLEAN_FILES, sandbox } from './helpers/sandbox.mjs';
@@ -69,9 +79,9 @@ test('only the `every` most recent executions enter, and a --force is another on
 });
 
 const PROPOSED = {
-  'proposed/.claude/agents/triage.md': 'better triage\n',
-  'proposed/.claude/skills/tdd/SKILL.md': 'a new skill\n',
-  'proposed/.factory/pr-template.md': 'better template\n',
+  'proposed/dot-claude/agents/triage.md': 'better triage\n',
+  'proposed/dot-claude/skills/tdd/SKILL.md': 'a new skill\n',
+  'proposed/dot-factory/pr-template.md': 'better template\n',
 };
 const PR = { title: 'Sharper triage', body: 'Triage failed on #7.' };
 const proposing = (extra = {}) => ({ verdict: 'pass', extra: PR, output: PROPOSED, ...extra });
@@ -166,7 +176,11 @@ for (const [name, retro] of [
   ['no proposed files', { verdict: 'pass' }],
   [
     'files equal to the base branch',
-    { verdict: 'pass', extra: PR, output: { 'proposed/.claude/agents/ship.md': 'ship agent\n' } },
+    {
+      verdict: 'pass',
+      extra: PR,
+      output: { 'proposed/dot-claude/agents/ship.md': 'ship agent\n' },
+    },
   ],
 ]) {
   test(`a pass with ${name} opens no PR and consumes the batch`, (t) => {
@@ -231,6 +245,7 @@ for (const { name, retro, message, before, config, failOnce } of [
     assert.match(r.stdout, /\[retro\] failed: /);
     assert.match(r.stdout, message);
     assert.equal((sb.ghState().pulls ?? []).length, 0);
+    assert.deepEqual(retroBranches(sb), []);
     assert.equal(sb.git('branch', '--list', 'factory/retro-*'), '');
     assert.deepEqual(listed(sb), []);
   });
@@ -266,4 +281,122 @@ test('factory usage shows the retro as step `retro`, with no issue', (t) => {
     summary.logs.map((l) => l.issue),
     [7],
   );
+});
+
+const agent = (tools, body = 'Triage.') =>
+  `---\nname: triage\ndescription: d\n${tools}---\n\n${body}\n`;
+const GUARDED = {
+  ...FILES,
+  '.claude/agents/triage.md': agent('tools: Read, Glob, Grep, Write\n'),
+};
+
+// A retro that proposes one file under `.claude/`.
+function proposingFile(t, path, content) {
+  const output = { [`proposed/dot-claude/${path}`]: content };
+  const sb = setup(t, {
+    files: GUARDED,
+    claude: { retro: { verdict: 'pass', extra: PR, output } },
+  });
+  sb.run(['7']);
+  return { sb, r: sb.run(['retro']) };
+}
+
+for (const [name, path, content] of [
+  ['widens the tools of an agent', 'agents/triage.md', agent('tools: Read, Bash\n')],
+  ['drops the tools of an agent', 'agents/triage.md', agent('')],
+  [
+    'adds hooks to an agent',
+    'agents/triage.md',
+    agent('tools: Read, Glob, Grep, Write\nhooks:\n  Stop: []\n'),
+  ],
+  ['adds a new agent with Bash', 'agents/new.md', agent('tools: Read, Bash\n')],
+  ['adds a new agent with a permission mode', 'agents/new.md', agent('permissionMode: auto\n')],
+  ['adds a new skill with allowed-tools', 'skills/x/SKILL.md', agent('allowed-tools: Read\n')],
+  ['has unreadable frontmatter', 'agents/new.md', agent('tools: [Read\n')],
+]) {
+  test(`a retro that ${name} fails and opens no PR`, (t) => {
+    const { sb, r } = proposingFile(t, path, content);
+    assert.equal(r.code, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, /\[retro\] failed: proposed permissions not allowed: \.claude\//);
+    assert.deepEqual(prCreates(sb), []);
+    assert.deepEqual(retroBranches(sb), []);
+  });
+}
+
+for (const [name, path, content] of [
+  [
+    'changes only the text of an agent',
+    'agents/triage.md',
+    agent('tools: Read, Glob, Grep, Write\n', 'Triage better.'),
+  ],
+  ['adds a read-only agent', 'agents/new.md', agent('tools: Read, Grep\n')],
+]) {
+  test(`a retro that ${name} opens a PR`, (t) => {
+    const { sb, r } = proposingFile(t, path, content);
+    assert.equal(r.code, 0, r.stdout + r.stderr);
+    assert.equal(prCreates(sb).length, 1);
+  });
+}
+
+const canSymlink = (() => {
+  const dir = mkdtempSync(join(tmpdir(), 'factory-link-'));
+  try {
+    symlinkSync(dir, join(dir, 'link'), 'dir');
+    return true;
+  } catch {
+    return false;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+})();
+
+test('a proposed file that goes through a symlink of the base branch is refused', {
+  skip: !canSymlink && 'symlinks not available',
+}, (t) => {
+  const output = { 'proposed/dot-claude/skills/linked/SKILL.md': 'escaped\n' };
+  const sb = setup(t, { claude: { retro: { verdict: 'pass', extra: PR, output } } });
+  const outside = join(sb.dir, 'outside');
+  mkdirSync(outside);
+  // A symlink in the base branch, pointing out of the repository.
+  writeFileSync(join(sb.dir, 'target'), outside);
+  const blob = sb.git('hash-object', '-w', join(sb.dir, 'target')).trim();
+  sb.git('config', 'core.symlinks', 'true');
+  sb.git('update-index', '--add', '--cacheinfo', `120000,${blob},.claude/skills/linked`);
+  sb.git('commit', '-qm', 'link');
+  sb.git('push', '-q', 'origin', 'main');
+  sb.run(['7']);
+
+  const r = sb.run(['retro']);
+  assert.equal(r.code, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /through a symlink: \.claude\/skills\/linked\/SKILL\.md/);
+  assert.equal(existsSync(join(outside, 'SKILL.md')), false);
+});
+
+test('the next retro removes what a killed one left', (t) => {
+  const sb = setup(t, { claude: { retro: [{ killFactory: true }, { verdict: 'pass' }] } });
+  sb.run(['7']);
+  sb.run(['retro']);
+  const [killed] = retroStamps(sb);
+  const worktree = join(sb.repo, '.factory/work', `retro-${killed}`);
+  assert.equal(existsSync(worktree), true);
+
+  const r = sb.run(['retro']);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(existsSync(worktree), false);
+  assert.equal(sb.git('branch', '--list', 'factory/retro-*'), '');
+});
+
+test('a killed retro whose PR is open keeps its branch and worktree', (t) => {
+  const sb = setup(t, { claude: { retro: { killFactory: true } } });
+  sb.run(['7']);
+  sb.run(['retro']);
+  const [killed] = retroStamps(sb);
+  const branch = `factory/retro-${killed}`;
+  const state = sb.ghState();
+  state.pulls = [{ number: 4, url: 'https://x/pull/4', state: 'open', head: { ref: branch } }];
+  writeFileSync(join(sb.dir, 'gh-state.json'), JSON.stringify(state));
+
+  assert.equal(sb.run(['retro']).code, 1);
+  assert.equal(existsSync(join(sb.repo, '.factory/work', `retro-${killed}`)), true);
+  assert.match(sb.git('branch', '--list', branch), /factory\/retro-/);
 });

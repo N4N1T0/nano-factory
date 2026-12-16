@@ -46,6 +46,9 @@ const CLEANUP_DEFAULTS = {
   interval_minutes: 60,
 };
 
+// Retro: a look back over finished executions that proposes improvements as a PR. Disabled by default.
+export const RETRO_DEFAULTS = { enabled: false, every: 10, agent: 'retro' };
+
 const OUTPUT_DEFAULTS = { verbose: true, separator: false };
 
 const TOP_KEYS = [
@@ -59,6 +62,7 @@ const TOP_KEYS = [
   'pipeline',
   'pr',
   'cleanup',
+  'retro',
   'output',
 ];
 const PIPELINE_KEYS = ['max_iterations', 'step_timeout_minutes', 'setup', 'steps'];
@@ -136,6 +140,7 @@ export function normalizeConfig(raw) {
   const pipeline = normalizePipeline(raw.pipeline, problems);
   const pr = normalizePr(raw.pr, problems);
   const cleanup = normalizeCleanup(raw.cleanup, problems);
+  const retro = normalizeRetro(raw.retro, problems);
   const output = normalizeOutput(raw.output, problems);
 
   if (problems.length) throw new ConfigError(problems);
@@ -150,6 +155,7 @@ export function normalizeConfig(raw) {
     pipeline,
     pr,
     cleanup,
+    retro,
     output,
   };
 }
@@ -226,6 +232,28 @@ function normalizeCleanup(raw, problems) {
     { integer: true, path: 'cleanup.' },
   );
   return out;
+}
+
+function normalizeRetro(raw, problems) {
+  if (raw === undefined) return { ...RETRO_DEFAULTS };
+  if (!isObject(raw)) {
+    problems.push('`retro` must be a map');
+    return { ...RETRO_DEFAULTS };
+  }
+  unknownKeys(raw, Object.keys(RETRO_DEFAULTS), 'retro.', problems);
+  let enabled = RETRO_DEFAULTS.enabled;
+  if (raw.enabled !== undefined) {
+    if (typeof raw.enabled === 'boolean') enabled = raw.enabled;
+    else problems.push('`retro.enabled` must be true or false');
+  }
+  return {
+    enabled,
+    every: optPositive(raw, 'every', RETRO_DEFAULTS.every, problems, {
+      integer: true,
+      path: 'retro.',
+    }),
+    agent: optString(raw, 'agent', RETRO_DEFAULTS.agent, problems, 'retro.'),
+  };
 }
 
 function normalizeOutput(raw, problems) {

@@ -89,8 +89,6 @@ export function validateShip(ship, { number, reviewers }) {
 export function openPr(config, issue, ship, { worktreeDir, force = false } = {}) {
   const number = issue.number;
   const branch = branchFor(number);
-  const [owner] = config.repo.split('/');
-  const head = `${owner}:${branch}`;
 
   commitAll(worktreeDir, ship.title, getCommitIdentity());
 
@@ -121,23 +119,35 @@ export function openPr(config, issue, ship, { worktreeDir, force = false } = {})
     return { number: existente.number, url: existente.url };
   }
 
+  return createPr(config, { title: ship.title, body: ship.body, branch, reviewers });
+}
+
+// `gh pr create` for a pushed branch, with pr.draft. Returns { number, url }. An error thrown once
+// the PR exists carries `created: true`.
+export function createPr(config, { title, body, branch, reviewers }) {
+  const [owner] = config.repo.split('/');
   const createArgs = [
     'pr',
     'create',
     '--title',
-    String(ship.title),
+    String(title),
     '--body',
-    String(ship.body),
+    String(body),
     '--base',
     config.base,
     '--head',
-    head,
+    `${owner}:${branch}`,
     ...reviewers.flatMap((r) => ['--reviewer', r.mention]),
   ];
   if (config.pr.draft) createArgs.push('--draft');
   // `gh pr create` does not accept --json: it prints the PR URL to stdout.
   createArgs.push('-R', config.repo);
   const url = gh(createArgs).trim();
-  const created = ghJson(['pr', 'view', url, '-R', config.repo, '--json', 'number,url']);
-  return { number: created.number, url: created.url };
+  try {
+    const created = ghJson(['pr', 'view', url, '-R', config.repo, '--json', 'number,url']);
+    return { number: created.number, url: created.url };
+  } catch (err) {
+    err.created = true;
+    throw err;
+  }
 }

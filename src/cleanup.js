@@ -1,19 +1,24 @@
-// Cleanup of worktrees and branches of issues whose PR is already merged (`cleanup` in factory.yaml).
-// Only touches `factory/issue-N` branches with a PR merged at least `after_hours` ago.
+// Cleanup of worktrees and branches of issues and retros whose PR is already merged (`cleanup` in
+// factory.yaml). Only touches `factory/issue-N` and `factory/retro-*` branches with a PR merged at least
+// `after_hours` ago.
 // A PR closed without merging, a worktree from a failure or an issue in progress is not touched.
 // With `stale` (manual `factory cleanup`), an issue left in `factory-in-progress` by a dead run goes back
 // to `factory-ready` and its worktree and local branch are deleted.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { removeWorktree } from './git.js';
 import { ghJson, listByLabel, transicion } from './github.js';
-import { lockFile, pidAlive } from './lock.js';
+import { issueLock, lockPid, pidAlive } from './lock.js';
 import { branchFor, prOpen } from './pr.js';
+import { RETRO_BRANCH_PREFIX } from './retro.js';
 
-const BRANCH = /^factory\/issue-(\d+)$/;
-const WORKTREE = /^issue-(\d+)$/;
+const ISSUE_BRANCH = /^factory\/issue-(\d+)$/;
+const ISSUE_WORKTREE = /^issue-\d+$/;
+// The worktree of a retro is named after its branch, without `factory/`.
+const RETRO_WORKTREE = /^retro-/;
+const cleanable = (branch) => ISSUE_BRANCH.test(branch) || branch.startsWith(RETRO_BRANCH_PREFIX);
 
 function git(args, cwd) {
   const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
@@ -21,37 +26,38 @@ function git(args, cwd) {
   return { code: r.status, stdout: r.stdout || '', stderr: r.stderr || '' };
 }
 
-// Issue numbers with something to clean: worktrees, local branches and branches on origin.
+// Branches with something to clean: worktrees, local branches and branches on origin.
 function inventario(config, cwd) {
-  const worktrees = new Map(); // number -> filePath
+  const worktrees = new Map(); // branch -> filePath
   const dir = resolve(cwd, config.workdir);
   if (existsSync(dir)) {
     for (const entry of readdirSync(dir)) {
-      const m = WORKTREE.exec(entry);
-      if (m) worktrees.set(Number(m[1]), resolve(dir, entry));
+      if (ISSUE_WORKTREE.test(entry) || RETRO_WORKTREE.test(entry))
+        worktrees.set(`factory/${entry}`, resolve(dir, entry));
     }
   }
   const local = new Set(
     git(['for-each-ref', '--format=%(refname:short)', 'refs/heads/factory/'], cwd)
       .stdout.split('\n')
       .map((l) => l.trim())
-      .filter((l) => BRANCH.test(l)),
+      .filter(cleanable),
   );
   const remote = new Set(
     git(['ls-remote', '--heads', 'origin'], cwd)
       .stdout.split('\n')
       .map((l) => l.split('\t')[1]?.replace('refs/heads/', '') ?? '')
-      .filter((l) => BRANCH.test(l)),
+      .filter(cleanable),
   );
-  const numbers = new Set([
-    ...worktrees.keys(),
-    ...[...local, ...remote].map((b) => Number(BRANCH.exec(b)[1])),
-  ]);
-  return { numbers: [...numbers].sort((a, b) => a - b), worktrees, local, remote };
+  // Issues first, by number; then retros, oldest first.
+  const order = (branch) => Number(ISSUE_BRANCH.exec(branch)?.[1] ?? Infinity);
+  const branches = [...new Set([...worktrees.keys(), ...local, ...remote])].sort(
+    (a, b) => order(a) - order(b) || a.localeCompare(b),
+  );
+  return { branches, worktrees, local, remote };
 }
 
-// Latest merged PR whose head branch is factory/issue-N, or null.
-function prMerged(config, number) {
+// Latest merged PR with that head branch, or null.
+function prMerged(config, branch) {
   const prs = ghJson([
     'pr',
     'list',
@@ -60,7 +66,7 @@ function prMerged(config, number) {
     '--state',
     'merged',
     '--head',
-    branchFor(number),
+    branch,
     '--json',
     'number,mergedAt',
   ]);
@@ -73,9 +79,7 @@ function prMerged(config, number) {
 
 // Is there a live process holding the issue's lock?
 function lockAlive(workdir, number) {
-  const lock = lockFile(workdir, number);
-  if (!existsSync(lock)) return false;
-  const pid = Number((readFileSync(lock, 'utf8') || '').trim() || '0');
+  const pid = lockPid(workdir, issueLock(number));
   return pid > 0 && pidAlive(pid);
 }
 
@@ -99,8 +103,8 @@ function staleIssues(config, workdir, log, prefix) {
 // Returns each stale issue to `factory-ready` and deletes its worktree and local branch.
 function recoverStale(config, number, inv, { opts, cwd, dryRun, log, prefix, hechos }) {
   const { in_progress, ready } = config.labels;
-  const wt = inv.worktrees.get(number);
   const branch = branchFor(number);
+  const wt = inv.worktrees.get(branch);
   const hasBranch = inv.local.has(branch);
   const doWorktree = opts.worktrees && wt;
   const doBranch = opts.local_branches && hasBranch;
@@ -152,26 +156,27 @@ export function runCleanup(
     }
   }
 
-  for (const number of inv.numbers) {
+  for (const branch of inv.branches) {
+    const number = Number(ISSUE_BRANCH.exec(branch)?.[1]) || null; // null for a retro
     if (recovered.has(number)) continue;
-    const branch = branchFor(number);
+    const label = number ? `#${number}` : branch.slice('factory/'.length);
     try {
       // An issue in progress has its lock alive: nothing of it is touched.
-      if (lockAlive(workdir, number)) continue;
+      if (number && lockAlive(workdir, number)) continue;
 
-      const pr = prMerged(config, number);
+      const pr = prMerged(config, branch);
       if (!pr) continue; // without a merged PR there is nothing to clean
       const horas = (Date.now() - Date.parse(pr.mergedAt)) / 3600000;
       if (horas < opts.after_hours) continue;
 
       // 1. Worktree (before the branch: git does not delete a branch in use).
-      const wt = inv.worktrees.get(number);
+      const wt = inv.worktrees.get(branch);
       if (opts.worktrees && wt) {
-        if (dryRun) log(`${prefix} #${number}: would delete worktree ${wt}`);
+        if (dryRun) log(`${prefix} ${label}: would delete worktree ${wt}`);
         else {
           git(['worktree', 'remove', '--force', wt], cwd);
           rmSync(wt, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-          log(`${prefix} #${number}: worktree deleted`);
+          log(`${prefix} ${label}: worktree deleted`);
         }
         hechos.worktrees++;
       }
@@ -179,35 +184,35 @@ export function runCleanup(
       // 2. Local branch. With squash merge `git branch -d` refuses (the branch is not an ancestor of
       // the base), so -D is used, but only after confirming that the PR is merged.
       if (opts.local_branches && inv.local.has(branch)) {
-        if (dryRun) log(`${prefix} #${number}: would delete local branch ${branch}`);
+        if (dryRun) log(`${prefix} ${label}: would delete local branch ${branch}`);
         else {
           const r = git(['branch', '-D', branch], cwd);
           if (r.code !== 0)
-            log(`${prefix} #${number}: could not delete ${branch}: ${r.stderr.trim()}`);
-          else log(`${prefix} #${number}: local branch ${branch} deleted`);
+            log(`${prefix} ${label}: could not delete ${branch}: ${r.stderr.trim()}`);
+          else log(`${prefix} ${label}: local branch ${branch} deleted`);
         }
         hechos.localBranches++;
       }
 
       // 3. Remote branch.
       if (opts.remote_branches && inv.remote.has(branch)) {
-        if (dryRun) log(`${prefix} #${number}: would delete remote branch ${branch}`);
+        if (dryRun) log(`${prefix} ${label}: would delete remote branch ${branch}`);
         else {
           const r = git(['push', 'origin', '--delete', branch], cwd);
           if (r.code !== 0)
-            log(`${prefix} #${number}: could not delete ${branch} on origin: ${r.stderr.trim()}`);
-          else log(`${prefix} #${number}: remote branch ${branch} deleted`);
+            log(`${prefix} ${label}: could not delete ${branch} on origin: ${r.stderr.trim()}`);
+          else log(`${prefix} ${label}: remote branch ${branch} deleted`);
         }
         hechos.remoteBranches++;
       }
     } catch (err) {
-      log(`${prefix} #${number}: error: ${err.message}`);
+      log(`${prefix} ${label}: error: ${err.message}`);
     }
   }
 
   const summary = `worktrees ${hechos.worktrees}, local branches ${hechos.localBranches}, remote branches ${hechos.remoteBranches}${hechos.staleIssues ? `, stale issues ${hechos.staleIssues}` : ''}`;
   log(
-    `${prefix} summary: ${inv.numbers.length || hechos.staleIssues ? summary : 'nothing to clean'}`,
+    `${prefix} summary: ${inv.branches.length || hechos.staleIssues ? summary : 'nothing to clean'}`,
   );
   return hechos;
 }

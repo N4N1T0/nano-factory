@@ -128,3 +128,54 @@ test('a negative cleanup.after_hours or a non-boolean sub-option is rejected', (
   assert.match(r.stderr, /cleanup\.after_hours/);
   assert.match(r.stderr, /cleanup\.worktrees/);
 });
+
+const RETRO = 'factory/retro-20260101-000000';
+const RETRO_DIR = 'retro-20260101-000000';
+
+const retroPr = ({ mergedHoursAgo } = {}) => ({
+  ...pr(90, { mergedHoursAgo }),
+  head: { ref: RETRO },
+});
+
+// What a killed retro can leave behind after publishing: worktree, local branch and branch on origin.
+function retroLeftovers(sb) {
+  sb.git('worktree', 'add', '-q', `.factory/work/${RETRO_DIR}`, '-b', RETRO, 'origin/main');
+  sb.git('push', '-q', 'origin', RETRO);
+}
+
+const retroState = (sb) => ({
+  worktree: existsSync(join(sb.repo, '.factory', 'work', RETRO_DIR)),
+  local: sb.git('branch', '--list', RETRO).trim() !== '',
+  remote: sb.git('ls-remote', '--heads', 'origin', `refs/heads/${RETRO}`).trim() !== '',
+});
+
+test('cleanup deletes the worktree and branches of a retro whose PR merged', (t) => {
+  const sb = sandbox(t, {
+    config: CFG({ enabled: true, after_hours: 24 }),
+    pulls: [retroPr({ mergedHoursAgo: 48 })],
+  });
+  retroLeftovers(sb);
+
+  const dry = sb.run(['cleanup', '--dry-run']);
+  assert.match(dry.stdout, /retro-20260101-000000: would delete worktree/);
+  assert.deepEqual(retroState(sb), { worktree: true, local: true, remote: true });
+
+  const r = sb.run(['cleanup']);
+
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /summary: worktrees 1, local branches 1, remote branches 1/);
+  assert.deepEqual(retroState(sb), { worktree: false, local: false, remote: false });
+});
+
+test('a retro whose PR did not merge is not touched', (t) => {
+  const sb = sandbox(t, {
+    config: CFG({ enabled: true, after_hours: 0 }),
+    pulls: [retroPr()],
+  });
+  retroLeftovers(sb);
+
+  const r = sb.run(['cleanup']);
+
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(retroState(sb), { worktree: true, local: true, remote: true });
+});

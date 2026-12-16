@@ -11,7 +11,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { stringify } from 'yaml';
 
-import { CONFIG_FILE, DEFAULT_LABELS, HARNESSES, loadConfig } from './config.js';
+import { CONFIG_FILE, DEFAULT_LABELS, HARNESSES, loadConfig, RETRO_DEFAULTS } from './config.js';
 import { detectProject, detectRepo, REPO_RE } from './detect.js';
 import { templateProblem } from './harnesses/custom.js';
 import { agentDir, harness as resolver } from './harnesses/index.js';
@@ -79,6 +79,7 @@ export function factoryYaml(repo, harness, setupCommands, gatesCommands, harness
       draft: false,
       reviewers: 'none',
     },
+    retro: RETRO_DEFAULTS,
   });
 }
 

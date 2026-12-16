@@ -65,6 +65,27 @@ test('factory init with flags creates the full configuration', (t) => {
   assert.ok(labels.includes('factory-failed'));
 });
 
+test('factory init writes the retro block, disabled, and the retro agent', (t) => {
+  const sb = sandbox(t, BASE);
+  const r = sb.run(['init', '--yes', '--repo', 'acme/widgets']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(parse(lee(sb, 'factory.yaml')).retro, {
+    enabled: false,
+    every: 10,
+    agent: 'retro',
+  });
+  const agent = lee(sb, '.claude/agents/retro.md');
+  assert.match(agent, /^name: retro$/m);
+  assert.match(agent, /^tools: Read, Glob, Grep, Write$/m);
+  // The contract of the handoff, §5.
+  assert.match(agent, /`proposed\/<path relative to the repository root>`/);
+  assert.match(agent, /`retro\.json`/);
+  for (const path of ['.claude/agents/', '.claude/skills/', '.factory/pr-template.md']) {
+    assert.ok(agent.includes(`\`${path}\``), `allowed path ${path}`);
+  }
+  assert.match(agent, /never paste log content/i);
+});
+
 test('factory init agents carry unverified work into the PR (issue #136)', (t) => {
   const sb = sandbox(t, BASE);
   const r = sb.run(['init', '--harness', 'claude', '--repo', 'acme/widgets', '--yes']);
@@ -432,8 +453,8 @@ test('interactive init says what each question is for and reports each step in o
     /^Gate commands must pass/,
     /^init: writing factory\.yaml\.\.\.$/,
     /^init: factory\.yaml: written$/,
-    /^init: copying agents \(5\) to \.claude\/agents\.\.\.$/,
-    /^init: agents: 5 created, 0 already present$/,
+    /^init: copying agents \(6\) to \.claude\/agents\.\.\.$/,
+    /^init: agents: 6 created, 0 already present$/,
     /^init: writing \.claude\/settings\.json\.\.\.$/,
     /^init: \.claude\/settings\.json: created$/,
     /^init: copying skills \(\d+ files\) to \.claude\/skills\.\.\.$/,
@@ -463,7 +484,7 @@ test('in a configured repo, the progress lines say what was already present', (t
   assert.doesNotMatch(r.stdout, /The harness is/);
   linesIn(r.stdout, [
     /^init: factory\.yaml: already present, not rewritten$/,
-    /^init: agents: 4 created, 1 already present$/,
+    /^init: agents: 5 created, 1 already present$/,
     /^init: labels: 0 created, 5 already present$/,
   ]);
   assert.doesNotMatch(r.stdout, /creating label /);

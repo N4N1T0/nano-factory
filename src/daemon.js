@@ -20,9 +20,10 @@ import { fileURLToPath } from 'node:url';
 import { runCleanup } from './cleanup.js';
 import { preflight, printChecks } from './doctor.js';
 import { ghJson, labelActorCanWrite, listByLabel, listReady, transicion } from './github.js';
-import { requestStop, stopRequested } from './interrupt.js';
+import { InterruptedError, requestStop, stopRequested } from './interrupt.js';
 import { ensureLabels } from './labels.js';
-import { lockFile, pidAlive } from './lock.js';
+import { issueLock, LockError, lockPid, pidAlive } from './lock.js';
+import { pendingExecutions, runRetro } from './retro.js';
 import { commentIssue, executeIssue } from './run.js';
 
 const PID_FILE = '.factory/factory.pid';
@@ -201,7 +202,7 @@ export async function runDaemon(config, { cwd = process.cwd(), limit = Infinity 
     try {
       const run = procesarUno(config, () => {
         executions++;
-      });
+      }).then(() => runDueRetro(config, cwd));
       current = run.catch(() => {}); // the error is handled below; the signal only waits
       await run;
       // Cleanup only when the daemon is free, at most once per interval.
@@ -236,18 +237,36 @@ export async function runDaemon(config, { cwd = process.cwd(), limit = Infinity 
   return limitReached;
 }
 
+// Between issues: runs a retro once `every` executions are pending. A failed one has already
+// consumed its batch (see `runRetro`), so it is not retried.
+let lastSkip = null; // asked on every poll: a skip is logged once
+
+async function runDueRetro(config, cwd) {
+  if (!config.retro.enabled || stopRequested()) return;
+  if (pendingExecutions(config, { cwd }).length < config.retro.every) return;
+  try {
+    await runRetro(config, { cwd });
+    lastSkip = null;
+  } catch (err) {
+    if (err instanceof InterruptedError) {
+      console.log('[retro] interrupted: the batch stays pending.');
+    } else if (err instanceof LockError) {
+      if (err.message !== lastSkip) console.log(`[retro] skipped: ${err.message}`);
+      lastSkip = err.message;
+    } else {
+      throw err;
+    }
+  }
+}
+
 // Startup: moves to factory-failed the issues in factory-in-progress whose lock
 // no longer has a live process. They are never returned to ready.
 function recuperarHuérfanos(config, _cwd) {
   const inProgress = listByLabel(config, config.labels.in_progress);
   for (const issue of inProgress) {
     const number = issue.number;
-    const file = lockFile(config.workdir, number);
-    let vivo = false;
-    if (existsSync(file)) {
-      const pid = Number((readFileSync(file, 'utf8') || '').trim() || '0');
-      vivo = pid > 0 && pidAlive(pid);
-    }
+    const pid = lockPid(config.workdir, issueLock(number));
+    const vivo = pid > 0 && pidAlive(pid);
     if (!vivo) {
       transicion(config, number, {
         remove: [config.labels.in_progress],

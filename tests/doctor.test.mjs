@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CLEAN_FILES, sandbox } from './helpers/sandbox.mjs';
+import { BASE_CONFIG, CLEAN_FILES, sandbox } from './helpers/sandbox.mjs';
 
 const ISSUE = { 7: { title: 'x' } };
 
@@ -53,6 +53,19 @@ test('preflight warns if labels are missing but does not fail', (t) => {
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /missing labels: factory-in-progress/);
   assert.match(r.stdout, /Result: no failures, 1 warning/);
+});
+
+test('preflight requires the retro agent only with retro.enabled', (t) => {
+  const run = (retro) =>
+    sandbox(t, { config: { ...BASE_CONFIG, retro }, issues: ISSUE, files: CLEAN_FILES }).run([
+      '7',
+      '--dry-run',
+    ]);
+  const off = run({ enabled: false });
+  assert.equal(off.code, 0, off.stdout);
+  const on = run({ enabled: true });
+  assert.equal(on.code, 1);
+  assert.match(on.stdout, /missing agents in the base branch: \.claude\/agents\/retro\.md/);
 });
 
 test('preflight fails if an agent file is missing', (t) => {

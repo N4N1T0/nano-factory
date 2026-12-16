@@ -75,7 +75,9 @@ export function summaryLine({
 
 // Log files of the issues in `records`, with the path as the CLI prints it (relative to cwd).
 export function logsFor(records, workdir, cwd) {
-  const issues = [...new Set(records.map((r) => Number(r.issue)))].sort((a, b) => a - b);
+  // Retro records belong to no issue: they have no issue log.
+  const numbers = records.filter((r) => r.issue !== null).map((r) => Number(r.issue));
+  const issues = [...new Set(numbers)].sort((a, b) => a - b);
   return issues.map((issue) => {
     const file = logPath(workdir, issue);
     return {

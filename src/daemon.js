@@ -20,9 +20,10 @@ import { fileURLToPath } from 'node:url';
 import { runCleanup } from './cleanup.js';
 import { preflight, printChecks } from './doctor.js';
 import { ghJson, labelActorCanWrite, listByLabel, listReady, transicion } from './github.js';
-import { requestStop, stopRequested } from './interrupt.js';
+import { InterruptedError, requestStop, stopRequested } from './interrupt.js';
 import { ensureLabels } from './labels.js';
-import { lockFile, pidAlive } from './lock.js';
+import { LockError, lockFile, pidAlive } from './lock.js';
+import { pendingExecutions, runRetro } from './retro.js';
 import { commentIssue, executeIssue } from './run.js';
 
 const PID_FILE = '.factory/factory.pid';
@@ -201,7 +202,7 @@ export async function runDaemon(config, { cwd = process.cwd(), limit = Infinity 
     try {
       const run = procesarUno(config, () => {
         executions++;
-      });
+      }).then(() => lanzarRetro(config, cwd));
       current = run.catch(() => {}); // the error is handled below; the signal only waits
       await run;
       // Cleanup only when the daemon is free, at most once per interval.
@@ -234,6 +235,24 @@ export async function runDaemon(config, { cwd = process.cwd(), limit = Infinity 
   // The interval keeps the process alive until the limit is reached.
   if (executions < limit) timer = setInterval(tick, config.poll_seconds * 1000);
   return limitReached;
+}
+
+// Between issues: runs a retro once `every` executions are pending. A failed one has already
+// consumed its batch (see `runRetro`), so it is not retried.
+async function lanzarRetro(config, cwd) {
+  if (!config.retro.enabled || stopRequested()) return;
+  if (pendingExecutions(config, { cwd }).length < config.retro.every) return;
+  try {
+    await runRetro(config, { cwd });
+  } catch (err) {
+    if (err instanceof InterruptedError) {
+      console.log('[retro] interrupted: the batch stays pending.');
+    } else if (err instanceof LockError) {
+      console.log(`[retro] skipped: ${err.message}`);
+    } else {
+      throw err;
+    }
+  }
 }
 
 // Startup: moves to factory-failed the issues in factory-in-progress whose lock

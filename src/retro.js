@@ -18,6 +18,7 @@ import { commitAll, git, removeWorktree } from './git.js';
 import { getCommitIdentity, ghJson } from './github.js';
 import { harness } from './harnesses/index.js';
 import { InterruptedError } from './interrupt.js';
+import { acquireLock, RETRO_LOCK, releaseLock } from './lock.js';
 import { launchAgent, oneLine, timestamp } from './pipeline.js';
 import { branchFor, createPr, resolveReviewers } from './pr.js';
 import { appendUsage, NO_USAGE, readUsageFile } from './usage.js';
@@ -321,22 +322,44 @@ async function review(config, { retroDir, worktree, branch }) {
 }
 
 // Runs one retro over the pending executions. A failure is logged and consumes the batch;
-// an interruption is thrown (InterruptedError) and leaves it pending.
+// an interruption is thrown (InterruptedError) and leaves it pending. Only one runs at a time:
+// with another one alive it throws LockError.
 export async function runRetro(config, { cwd = process.cwd() } = {}) {
-  // While a retro PR is open no other retro starts; the batch stays pending.
-  const prs = retroPrs(config);
-  const open = prs.find((pr) => pr.state === 'OPEN');
-  if (open) {
-    console.log(`[retro] not started: a retro PR is open: ${open.url}`);
-    return { outcome: 'blocked', pr: open };
+  const workdir = resolve(cwd, config.workdir);
+  acquireLock(workdir, RETRO_LOCK);
+  try {
+    return await runBatch(config, { cwd, workdir });
+  } finally {
+    releaseLock(workdir, RETRO_LOCK);
   }
+}
+
+// The last reason no retro could start. The daemon asks on every poll: each one is logged once.
+let lastBlock = null;
+
+function blocked(message) {
+  if (message !== lastBlock) console.log(`[retro] not started: ${message}`);
+  lastBlock = message;
+  return { outcome: 'blocked' };
+}
+
+async function runBatch(config, { cwd, workdir }) {
+  // While a retro PR is open no other retro starts; the batch stays pending.
+  let prs;
+  try {
+    prs = retroPrs(config);
+  } catch (err) {
+    return blocked(`could not list the retro PRs: ${oneLine(err.message)}`);
+  }
+  const open = prs.find((pr) => pr.state === 'OPEN');
+  if (open) return blocked(`a retro PR is open: ${open.url}`);
+  lastBlock = null;
   const batch = retroBatch(config, { cwd });
   if (!batch.length) {
     console.log('[retro] no pending executions: nothing to do.');
     return { outcome: 'none' };
   }
 
-  const workdir = resolve(cwd, config.workdir);
   const startedAt = new Date().toISOString();
   const stamp = timestamp();
   const retroDir = join(workdir, 'retros', stamp);

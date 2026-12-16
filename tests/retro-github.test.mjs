@@ -1,10 +1,11 @@
 // What the retro reads from GitHub, and the block while a retro PR is open.
 
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { BASE_CONFIG, CLEAN_FILES, sandbox } from './helpers/sandbox.mjs';
+import { BASE_CONFIG, BIN, CLEAN_FILES, sandbox } from './helpers/sandbox.mjs';
 
 const FILES = { ...CLEAN_FILES, '.claude/agents/retro.md': 'retro agent\n' };
 
@@ -106,3 +107,48 @@ test('the context carries the last retro PR, merged or not', (t) => {
   assert.doesNotMatch(context, /Older retro/);
   assert.match(context, /### Issue #7: no pull request/);
 });
+
+for (const [name, opts, message] of [
+  [
+    'a retro PR open',
+    { pulls: [pull(4, 'factory/retro-20261201-000000')] },
+    /a retro PR is open: \S+pull\/4/g,
+  ],
+  [
+    '`gh pr list` failing once',
+    { failOnce: { 'pr list': 'boom' } },
+    /could not list the retro PRs/g,
+  ],
+]) {
+  test(`the daemon with ${name} logs it once and keeps polling`, async (t) => {
+    const sb = setup(t, {
+      issues: { 7: { title: 'T', body: 'B', labels: [{ name: 'factory-ready' }] } },
+      config: {
+        ...BASE_CONFIG,
+        poll_seconds: 1,
+        pipeline: { steps: [{ name: 'triage', agent: 'triage', needs_info: true }] },
+        retro: { enabled: true, every: 1 },
+      },
+      ...opts,
+    });
+    const child = spawn(process.execPath, [BIN, 'run'], { cwd: sb.repo, env: sb.env });
+    const exited = new Promise((ok) => child.once('exit', ok));
+    let output = '';
+    for (const stream of [child.stdout, child.stderr]) {
+      stream.on('data', (chunk) => {
+        output += chunk;
+      });
+    }
+    const polls = () => sb.ghCalls().filter((a) => a[1] === 'list' && a.includes('factory-ready'));
+    try {
+      for (let i = 0; i < 600 && polls().length < 4; i++)
+        await new Promise((ok) => setTimeout(ok, 100));
+      assert.ok(polls().length >= 4, output);
+      assert.equal(output.match(message)?.length, 1, output);
+      assert.doesNotMatch(output, /poll failed/);
+    } finally {
+      child.kill('SIGKILL');
+      await exited;
+    }
+  });
+}

@@ -47,7 +47,7 @@ _Avoid_: run output, run log.
 
 **Retry**: a new execution on an issue that already had one, starting from scratch.
 
-**Clean-up**: removing the worktree and branches of an execution whose PR has merged. Only merged PRs qualify.
+**Clean-up**: removing the worktree and branches of an execution or a retro whose PR has merged. Only merged PRs qualify.
 _Avoid_: purge, prune.
 
 **Commit identity**: the GitHub account the factory's commits are attributed to. The same account that opens the PR.

@@ -207,7 +207,7 @@ async function main(argv) {
       dryRunRetro(config, { cwd });
       return 0;
     }
-    return (await runRetro(config, { cwd })).outcome === 'failed' ? 1 : 0;
+    return ['failed', 'blocked'].includes((await runRetro(config, { cwd })).outcome) ? 1 : 0;
   }
 
   if (command === 'usage') {

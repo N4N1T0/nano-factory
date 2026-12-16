@@ -18,6 +18,7 @@ import { commitAll, git, removeWorktree } from './git.js';
 import { getCommitIdentity } from './github.js';
 import { harness } from './harnesses/index.js';
 import { InterruptedError } from './interrupt.js';
+import { acquireLock, RETRO_LOCK, releaseLock } from './lock.js';
 import { launchAgent, oneLine, timestamp } from './pipeline.js';
 import { createPr, resolveReviewers } from './pr.js';
 import { appendUsage, NO_USAGE, readUsageFile } from './usage.js';
@@ -236,15 +237,25 @@ async function review(config, { retroDir, worktree, branch }) {
 }
 
 // Runs one retro over the pending executions. A failure is logged and consumes the batch;
-// an interruption is thrown (InterruptedError) and leaves it pending.
+// an interruption is thrown (InterruptedError) and leaves it pending. Only one runs at a time:
+// with another one alive it throws LockError.
 export async function runRetro(config, { cwd = process.cwd() } = {}) {
+  const workdir = resolve(cwd, config.workdir);
+  acquireLock(workdir, RETRO_LOCK);
+  try {
+    return await runBatch(config, { cwd, workdir });
+  } finally {
+    releaseLock(workdir, RETRO_LOCK);
+  }
+}
+
+async function runBatch(config, { cwd, workdir }) {
   const batch = retroBatch(config, { cwd });
   if (!batch.length) {
     console.log('[retro] no pending executions: nothing to do.');
     return { outcome: 'none' };
   }
 
-  const workdir = resolve(cwd, config.workdir);
   const startedAt = new Date().toISOString();
   const stamp = timestamp();
   const retroDir = join(workdir, 'retros', stamp);

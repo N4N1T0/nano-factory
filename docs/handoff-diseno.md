@@ -343,7 +343,7 @@ Defaults: `factory-ready` (green), `factory-in-progress` (yellow), `factory-need
 - Retro (§2, §5, §8): ticket #154, under #1. Done: the `retro:` block, `init`, `templates/agents/retro.md`, the preflight check, `src/retro.js` (`factory retro`, `--dry-run`), the daemon trigger and the clean-up. Also done: the GitHub input and the open-PR block.
 
 - Done (sub-issues of #1): #2 skeleton and dry-run, #3 preflight and labels, #4 verify the CLIs, #5 manual run with command steps, #6 agent steps with claude, #7 `on_fail` loops and read-only review, #8 ship and PR, #9 daemon, #10 `factory init`, #11 codex and custom adapters (unverified). Also done: #39 end of line and diff scope (see §2).
-- Done: #12, real end-to-end verification on the private repo `N4N1T0/nano-factory-e2e`: `factory init`, `--dry-run`, an issue through every step to `factory-review` with a correct PR (diff limited to research's `files`), a vague issue to `factory-needs-info` picked up by the daemon, and `start`/`stop`. Findings in §7.2 and §13.
+- Done: #12, real end-to-end verification on the private repo `N4N1T0/nano-factory-e2e` (since removed; `AGENTS.md` names the current test repo): `factory init`, `--dry-run`, an issue through every step to `factory-review` with a correct PR (diff limited to research's `files`), a vague issue to `factory-needs-info` picked up by the daemon, and `start`/`stop`. Findings in §7.2 and §13.
 - Verify Codex and other harnesses before treating them as supported (codex not installed; see §7.1).
 - Out of scope for v1: concurrency > 1 (with a per-issue log) and reacting to PR comments.
 

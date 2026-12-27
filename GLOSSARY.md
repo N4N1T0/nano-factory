@@ -47,6 +47,11 @@ _Avoid_: run output, run log.
 
 **Retry**: a new execution on an issue that already had one, starting from scratch.
 
+**Re-attempt**: running the same step again, within one execution, because the attempt broke before giving a verdict. Not a loop-back.
+_Avoid_: retry.
+
+**Protected path**: a file or folder no agent may change in an execution, because it governs how the factory or CI behaves.
+
 **Clean-up**: removing the worktree and branches of an execution or a retro whose PR has merged. Only merged PRs qualify.
 _Avoid_: purge, prune.
 

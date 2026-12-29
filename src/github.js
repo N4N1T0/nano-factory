@@ -13,7 +13,42 @@ export class GhError extends Error {
   }
 }
 
-export function gh(args, { input, cwd } = {}) {
+// Only rate limits are retried: GitHub rejects the request without running it, so running it
+// again cannot duplicate a comment or a PR. A 502 or 503 may come after the write was done.
+const RATE_LIMIT =
+  /rate limit (already )?exceeded|secondary rate limit|submitted too quickly|abuse detection|HTTP 429/i;
+const RETRIES = 3;
+const RETRY_WAIT_MS = 60_000;
+
+export function isRateLimit(err) {
+  return err instanceof GhError && RATE_LIMIT.test(err.stderr);
+}
+
+function retryWaitMs() {
+  const ms = Number(process.env.FACTORY_GH_RETRY_WAIT_MS || RETRY_WAIT_MS);
+  return ms >= 0 ? ms : RETRY_WAIT_MS;
+}
+
+export function gh(args, opts) {
+  for (let retry = 1; ; retry++) {
+    try {
+      return runGh(args, opts);
+    } catch (err) {
+      // `gh pr create` prints the URL when the PR exists and a later request failed: running it
+      // again would fail, so `createPr` finishes the job.
+      const created = args[0] === 'pr' && args[1] === 'create' && err.stdout?.trim();
+      if (retry > RETRIES || created || !isRateLimit(err)) throw err;
+      const ms = retryWaitMs();
+      process.stderr.write(
+        `gh ${args[0]} ${args[1]}: rate limited, retry ${retry}/${RETRIES} in ${ms / 1000}s\n`,
+      );
+      // Blocking, like the call itself: every caller of gh() is synchronous.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    }
+  }
+}
+
+function runGh(args, { input, cwd } = {}) {
   const { cmd, args: argv } = binCommand('gh', args);
   const r = spawnSync(cmd, argv, { encoding: 'utf8', input, cwd, maxBuffer: 64 * 1024 * 1024 });
   if (r.error) {
@@ -24,7 +59,11 @@ export function gh(args, { input, cwd } = {}) {
     }
     throw r.error;
   }
-  if (r.status !== 0) throw new GhError(args, (r.stderr || '').trim(), r.status);
+  if (r.status !== 0) {
+    const err = new GhError(args, (r.stderr || '').trim(), r.status);
+    err.stdout = r.stdout;
+    throw err;
+  }
   return r.stdout;
 }
 

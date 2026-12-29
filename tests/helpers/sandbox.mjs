@@ -150,6 +150,8 @@ function prepareRepo(dir, files) {
  * @param {Record<string,string>} opts.roles role by login (admin, maintain, write, triage, read)
  * @param {string[]} opts.users logins that exist as users on GitHub
  * @param {Record<string,string>} opts.failOnce `gh` subcommands ("issue edit") that fail once with that stderr
+ * @param {Record<string,number>} opts.rateLimit `gh` subcommands that fail with a rate limit that many times
+ * @param {boolean} opts.reviewersRateLimited `pr create --reviewer` creates the PR, then fails with a rate limit
  * @param {string} opts.nameWithOwner what the fake `gh repo view` reports (absent: it fails, like a clone without a GitHub remote)
  * @param {object} t node:test context, used to stop a daemon left running when the test ends
  */
@@ -169,6 +171,8 @@ export function sandbox(
     users,
     pulls = [],
     failOnce = {},
+    rateLimit,
+    reviewersRateLimited,
     nameWithOwner,
   } = {},
 ) {
@@ -217,6 +221,8 @@ export function sandbox(
         roles,
         users: users ?? collabs,
         failOnce,
+        rateLimit,
+        reviewersRateLimited,
         ...(nameWithOwner ? { nameWithOwner } : {}),
         calls: [],
       },

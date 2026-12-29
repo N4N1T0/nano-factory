@@ -14,6 +14,15 @@ export class StepTimeoutError extends Error {
   }
 }
 
+// The variables `gh` reads a token from. Everything launched here (agents, `setup`, commands) runs
+// code that an execution can write, so it does not get them; the factory's own `gh` calls do.
+// Case-insensitive, as the environment is on Windows.
+const GH_TOKEN_VARS = /^(GH|GITHUB)(_ENTERPRISE)?_TOKEN$/i;
+
+function withoutGhTokens(env = process.env) {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !GH_TOKEN_VARS.test(name)));
+}
+
 // Runs `cmd` with `args` and emits each line of output (stdout and stderr)
 // with the given prefix. Returns { code, stdout, stderr, timedOut }.
 // If `timeoutMs` runs out, kills the process and sets timedOut = true.
@@ -47,7 +56,12 @@ export function spawnStream({
 
     // On POSIX, the child leads its own process group so that the timeout also kills
     // its grandchildren (with shell, the shell and the command). On Windows, taskkill /T is used.
-    const child = spawn(cmd, args, { cwd, env, shell, detached: process.platform !== 'win32' });
+    const child = spawn(cmd, args, {
+      cwd,
+      env: withoutGhTokens(env),
+      shell,
+      detached: process.platform !== 'win32',
+    });
     // If the process ends without reading its input, writing to it gives EPIPE: that is not a step failure.
     child.stdin.on('error', () => {});
     child.stdin.end(stdin);

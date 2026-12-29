@@ -7,10 +7,44 @@ import { join } from 'node:path';
 
 const GIT_ENV = { GIT_CONFIG_NOSYSTEM: '1' };
 
+// The subcommands that record and publish what an execution produced.
+const HOOKLESS = ['add', 'commit', 'push'];
+
+// Arguments and environment that run `git <args>` without any git hook, so that nothing planted
+// during an execution runs there. `--no-verify` would skip only some of them. `core.hooksPath`
+// covers the hook scripts, `core.fsmonitor` is a hook of its own setting, and config-based hooks
+// (git 2.54+) are only disabled one by one, by name; `--config-env` takes a name that holds `=`.
+export function withoutHooks(args, cwd) {
+  if (!HOOKLESS.includes(args[0])) return { args, env: {} };
+  const found = spawnSync(
+    'git',
+    ['config', '-z', '--name-only', '--get-regexp', '^hook\\..*\\.(command|event)$'],
+    { cwd, encoding: 'utf8' },
+  );
+  const names = new Set(
+    (found.stdout || '')
+      .split('\0')
+      .filter(Boolean)
+      .map((key) => key.slice(0, key.lastIndexOf('.'))),
+  );
+  return {
+    args: [
+      '-c',
+      'core.hooksPath=/dev/null',
+      '-c',
+      'core.fsmonitor=false',
+      ...[...names].map((name) => `--config-env=${name}.enabled=FACTORY_HOOK_ENABLED`),
+      ...args,
+    ],
+    env: { FACTORY_HOOK_ENABLED: 'false' },
+  };
+}
+
 export function git(args, { cwd = process.cwd(), env = {} } = {}) {
-  const r = spawnSync('git', args, {
+  const run = withoutHooks(args, cwd);
+  const r = spawnSync('git', run.args, {
     cwd,
-    env: { ...process.env, ...GIT_ENV, ...env },
+    env: { ...process.env, ...GIT_ENV, ...env, ...run.env },
     encoding: 'utf8',
   });
   if (r.error) throw r.error;

@@ -46,6 +46,8 @@ Any error ends in `factory-failed`, with a comment and the log.
 
 - **State lives in GitHub labels.** No database.
 - **GitHub via `gh`.** No tokens of its own: it inherits `gh auth login` or `GH_TOKEN`.
+- **No `gh` tokens in executions.** Agents, `setup` and gates run without `GH_TOKEN`, `GITHUB_TOKEN` and their enterprise variants. A `setup` that needs one for private packages breaks: give it a credential under another variable name (e.g. `NODE_AUTH_TOKEN`) or in your `~/.npmrc`. Credentials stored by `gh auth login` stay reachable: this is not a sandbox.
+- **No git hooks in the factory's commit and push.** Projects that rely on them there break: move `pre-commit` checks to a gate. Git LFS uploads in `pre-push`, so pushing a change to an LFS file fails.
 - **One worktree per issue**, created from `origin/<base>`, with `setup` to install dependencies.
 - **`agent` or `command` steps**, with `on_fail` to go back to an earlier step. At most 3 loop-backs per issue (`max_iterations`); after that, `factory-failed`.
 - **needs-info:** once the author replies, put `factory-ready` back by hand.

@@ -979,6 +979,80 @@ test('an agent step with on_fail goes back and exhausts max_iterations', (t) => 
   assert.match(comment.body, /loop-backs exhausted/);
 });
 
+const REVIEW_STEPS = [
+  { name: 'implement', agent: 'implement' },
+  { name: 'review', agent: 'review', read_only: true },
+];
+
+for (const [title, path, files, setup] of [
+  ['a file that was already modified', 'file.txt', { ...FILES, 'file.txt': 'base\n' }],
+  ['a file that was already untracked', 'new.txt', FILES],
+  [
+    'a tracked file that .gitignore matches',
+    'kept.txt',
+    { ...FILES, 'kept.txt': 'base\n' },
+    ['echo kept.txt>> .gitignore'],
+  ],
+]) {
+  test(`a read_only step that edits ${title} fails`, (t) => {
+    const sb = sandbox(t, {
+      issues: { 7: { title: 'T', body: 'B' } },
+      files,
+      config: { ...BASE_CONFIG, pipeline: { ...(setup && { setup }), steps: REVIEW_STEPS } },
+      claude: {
+        implement: { verdict: 'pass', edit: { [path]: 'implemented\n' } },
+        review: { verdict: 'pass', edit: { [path]: 'rewritten by review\n' } },
+      },
+    });
+
+    const r = sb.run(['7']);
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /#7 \[review\] fail: step "review" modified the worktree/);
+    assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
+  });
+}
+
+test('a read_only step that leaves the worktree impossible to snapshot fails', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: { ...BASE_CONFIG, pipeline: { steps: REVIEW_STEPS } },
+    claude: {
+      review: {
+        verdict: 'pass',
+        edit: {
+          'nested/.git/HEAD': 'ref: refs/heads/main\n',
+          'nested/.git/objects/keep': '',
+          'nested/.git/refs/keep': '',
+        },
+      },
+    },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /#7 \[review\] fail: could not snapshot the worktree/);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
+});
+
+// `git add` refuses a nested repo without commits: with no snapshot to compare, nothing is proven.
+test('a read_only step fails the execution when the worktree cannot be snapshotted', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: { ...FILES, 'file.txt': 'base\n' },
+    config: {
+      ...BASE_CONFIG,
+      pipeline: { setup: ['git init -q nested'], steps: REVIEW_STEPS },
+    },
+    claude: { review: { verdict: 'pass', edit: { 'file.txt': 'rewritten by review\n' } } },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout + lastComment(sb, 7).body, /could not snapshot the worktree/);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
+});
+
 test('a review that modifies the worktree fails even if its verdict is pass', (t) => {
   const sb = sandbox(t, {
     issues: { 7: { title: 'T', body: 'B' } },

@@ -108,5 +108,7 @@ if (action.hang) {
 }
 
 function pickEnv() {
-  return Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith('FACTORY_')));
+  return Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => k.startsWith('FACTORY_') || k.endsWith('_TOKEN')),
+  );
 }

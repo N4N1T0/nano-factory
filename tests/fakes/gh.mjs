@@ -13,6 +13,9 @@ const state = JSON.parse(readFileSync(file, 'utf8'));
 const args = process.argv.slice(2);
 state.calls ??= [];
 state.calls.push(args);
+// Which `gh` token variables each call received, in the same order as `calls`.
+state.callTokens ??= [];
+state.callTokens.push(Object.keys(process.env).filter((k) => /^(GH|GITHUB)_.*TOKEN$/i.test(k)));
 
 // Atomic write: the tests read the state while the daemon may still be saving it.
 const save = () => {

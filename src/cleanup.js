@@ -8,7 +8,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { removeWorktree } from './git.js';
+import { removeWorktree, withoutHooks } from './git.js';
 import { ghJson, listByLabel, transicion } from './github.js';
 import { issueLock, lockPid, pidAlive } from './lock.js';
 import { branchFor, prOpen } from './pr.js';
@@ -21,7 +21,12 @@ const RETRO_WORKTREE = /^retro-/;
 const cleanable = (branch) => ISSUE_BRANCH.test(branch) || branch.startsWith(RETRO_BRANCH_PREFIX);
 
 function git(args, cwd) {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  const run = withoutHooks(args, cwd);
+  const r = spawnSync('git', run.args, {
+    cwd,
+    env: { ...process.env, ...run.env },
+    encoding: 'utf8',
+  });
   if (r.error) throw r.error;
   return { code: r.status, stdout: r.stdout || '', stderr: r.stderr || '' };
 }

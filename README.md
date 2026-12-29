@@ -50,6 +50,7 @@ Any error ends in `factory-failed`, with a comment and the log.
 - **No git hooks in the factory's git commands.** Projects that rely on them there break: move `pre-commit` checks to a gate and `post-checkout` steps to `setup`. Git LFS uploads in `pre-push`, so pushing a change to an LFS file fails.
 - **One worktree per issue**, created from `origin/<base>`, with `setup` to install dependencies.
 - **`agent` or `command` steps**, with `on_fail` to go back to an earlier step. At most 3 loop-backs per issue (`max_iterations`); after that, `factory-failed`.
+- **Re-attempts.** A `read_only` step such as `review` that breaks without a verdict (the agent exits with an error or writes no valid `<step>.json`) runs again, up to 2 times, 30 s apart, without using a loop-back. After that, `factory-failed`.
 - **needs-info:** once the author replies, put `factory-ready` back by hand.
 - **Live output** prefixed with `#N [step]`; how much it shows is set under `output:`.
 - **Commits as the `gh` user**, with their GitHub noreply address, so deploy integrations (e.g. Vercel) accept the author. No `user.name`/`user.email` needed on the machine.

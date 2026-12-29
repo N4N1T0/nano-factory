@@ -133,6 +133,35 @@ test(
   },
 );
 
+test(
+  'SIGINT during the wait before a re-attempt returns the issue to factory-ready at once',
+  signals,
+  async (t) => {
+    const sb = sandbox(t, {
+      issues: { 7: { title: 'T', body: 'B', labels: [{ name: 'factory-ready' }] } },
+      files: FILES,
+      config: {
+        ...BASE_CONFIG,
+        pipeline: { steps: [{ name: 'review', agent: 'review', read_only: true }] },
+      },
+      claude: { review: { exit: 2 } },
+    });
+    sb.env.FACTORY_REATTEMPT_WAIT_MS = '600000';
+    const d = runDaemon(sb);
+    try {
+      await until(() => d.output().includes('re-attempt 1/2'), 'the wait to start');
+
+      d.child.kill('SIGINT');
+      const end = await d.exited;
+
+      assert.equal(end.code, 0, d.output());
+      assertClean(sb);
+    } finally {
+      d.child.kill('SIGKILL');
+    }
+  },
+);
+
 // `factory cleanup` handles what a hard kill left behind.
 function staleRun(sb, n = 7) {
   sb.git(

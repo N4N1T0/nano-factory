@@ -239,6 +239,7 @@ export function sandbox(
     FACTORY_NPM_BIN: join(FAKES, 'npm.mjs'),
     FAKE_NPM_LOG: npmLog,
     FACTORY_HOME: join(dir, 'home'),
+    FACTORY_REATTEMPT_WAIT_MS: '0',
   };
   delete env.FACTORY_DEBUG;
 

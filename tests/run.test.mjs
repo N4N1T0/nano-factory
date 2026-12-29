@@ -1811,3 +1811,152 @@ test('output.separator also goes to the issue log', (t) => {
   assert.equal(sb.run(['7']).code, 0);
   assert.match(issueLog(sb, 7), /^\u2500\u2500 #7 Fix login \u2500/m);
 });
+
+// Re-attempts: a `read_only` step that breaks without a verdict runs again (issue #161).
+const reattemptSandbox = (t, review, { maxIterations = 1, files = FILES, step = {} } = {}) =>
+  sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        max_iterations: maxIterations,
+        steps: [
+          { name: 'implement', agent: 'implement' },
+          { name: 'review', agent: 'review', read_only: true, on_fail: 'implement', ...step },
+        ],
+      },
+    },
+    claude: { review },
+  });
+
+const agentCalls = (sb) => sb.claudeCalls().map((c) => c.agent);
+
+const usageRecords = (sb, step) =>
+  execTimestamps(sb, 7)
+    .flatMap((ts) =>
+      readFileSync(join(executionsDir(sb, 7), ts, 'usage.jsonl'), 'utf8')
+        .split('\n')
+        .filter(Boolean),
+    )
+    .map((l) => JSON.parse(l))
+    .filter((r) => r.step === step);
+
+for (const [title, broken, reason] of [
+  ['exits with an error', { exit: 2 }, 'the agent exited with code 2'],
+  ['writes no verdict', { missing: true }, 'did not write "review.json"'],
+  ['writes an unknown verdict', { verdict: 'ok' }, 'invalid verdict "ok"'],
+]) {
+  test(`a read_only step that ${title} is re-attempted, not looped back`, (t) => {
+    const sb = reattemptSandbox(t, [broken, { verdict: 'pass' }]);
+
+    const r = sb.run(['7']);
+    assert.equal(r.code, 0, r.stderr);
+    const line = r.stdout.split('\n').find((l) => l.startsWith('#7 [review] re-attempt'));
+    assert.ok(line?.startsWith('#7 [review] re-attempt 1/2 in 0s: '), r.stdout);
+    assert.ok(line.includes(reason), line);
+    assert.deepEqual(agentCalls(sb), ['implement', 'review', 'review']);
+    assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
+    const records = usageRecords(sb, 'review');
+    assert.deepEqual(
+      records.map((u) => [u.verdict, u.iteration]),
+      [
+        ['fail', 0],
+        ['pass', 0],
+      ],
+    );
+  });
+}
+
+test('when the re-attempts run out the issue ends in factory-failed without following on_fail', (t) => {
+  const sb = reattemptSandbox(t, { exit: 2 });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /#7 \[review\] re-attempt 2\/2 in 0s/);
+  assert.deepEqual(agentCalls(sb), ['implement', 'review', 'review', 'review']);
+  assert.equal(usageRecords(sb, 'review').length, 3);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
+  assert.match(
+    lastComment(sb, 7).body,
+    /step "review" gave no verdict after 3 attempts: the agent exited with code 2/,
+  );
+});
+
+test('re-attempts do not count towards max_iterations and are counted anew after a loop-back', (t) => {
+  const broken = { exit: 2 };
+  const sb = reattemptSandbox(t, [
+    broken,
+    broken,
+    { verdict: 'fail' },
+    broken,
+    broken,
+    { verdict: 'pass' },
+  ]);
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(agentCalls(sb).filter((a) => a === 'implement').length, 2);
+  assert.equal(agentCalls(sb).filter((a) => a === 'review').length, 6);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-review']);
+});
+
+test('a re-attempt does not read the verdict a broken attempt left behind', (t) => {
+  const sb = reattemptSandbox(t, [{ verdict: 'pass', exit: 2 }, { missing: true }]);
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /#7 \[review\] pass/);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
+});
+
+test('a re-attempt does not recover a verdict left inside the worktree by an earlier attempt', (t) => {
+  const sb = reattemptSandbox(t, [{ verdict: 'pass', stray: [], exit: 2 }, { missing: true }], {
+    files: { ...FILES, '.gitignore': '.factory/*\n!.factory/pr-template.md\n' },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /#7 \[review\] pass|artifacts written inside the worktree/);
+  assert.deepEqual(issueLabels(sb, 7), ['factory-failed']);
+});
+
+test('a loop-back does not read the verdict of the previous attempt', (t) => {
+  const sb = sandbox(t, {
+    issues: { 7: { title: 'T', body: 'B' } },
+    files: FILES,
+    config: {
+      ...BASE_CONFIG,
+      pipeline: {
+        max_iterations: 1,
+        steps: [
+          { name: 'prepare', command: ['echo ok'] },
+          { name: 'implement', agent: 'implement', on_fail: 'prepare' },
+        ],
+      },
+    },
+    claude: { implement: [{ verdict: 'fail' }, { missing: true }] },
+  });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /#7 \[implement\] fail: step "implement" did not write "implement\.json"/);
+});
+
+test('a read_only step that edits the worktree and exits with an error is not re-attempted', (t) => {
+  const sb = reattemptSandbox(t, { exit: 2, edit: { 'file.txt': 'x\n' } }, { maxIterations: 0 });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /#7 \[review\] fail: step "review" modified the worktree/);
+  assert.deepEqual(agentCalls(sb), ['implement', 'review']);
+});
+
+test('a read_only step that times out is not re-attempted', (t) => {
+  const sb = reattemptSandbox(t, { hang: true }, { step: { timeout_minutes: 0.01 } });
+
+  const r = sb.run(['7']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /#7 \[review\] fail: step "review" timed out/);
+  assert.doesNotMatch(r.stdout, /re-attempt/);
+});

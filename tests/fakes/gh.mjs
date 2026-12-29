@@ -86,6 +86,11 @@ if (state.failOnce?.[falla]) {
   save();
   fail(msg);
 }
+const RATE_LIMITED = 'GraphQL: API rate limit exceeded for user ID 1.';
+if (state.rateLimit?.[falla] > 0) {
+  state.rateLimit[falla]--;
+  fail(RATE_LIMITED);
+}
 const flag = (name) => {
   const i = args.indexOf(name);
   return i === -1 ? undefined : args[i + 1];
@@ -197,6 +202,11 @@ if (is('issue', 'list')) {
   state.pulls ??= [];
   state.pulls.push(pull);
   save();
+  // Like the real gh when the reviewer request is rate limited: the PR exists and its URL is printed.
+  if (state.reviewersRateLimited && args.includes('--reviewer')) {
+    process.stdout.write(`${pull.url}\n`);
+    fail(`pull request update failed: ${RATE_LIMITED}`);
+  }
   // Like the real gh: prints the PR URL (does not accept --json).
   out(pull.url);
 } else if (is('pr', 'view')) {
@@ -205,12 +215,12 @@ if (is('issue', 'list')) {
   if (!pull) notFound(`Pull request not found: ${ref}`);
   out(JSON.stringify({ number: pull.number, url: pull.url }));
 } else if (is('pr', 'edit')) {
-  const number = Number(args[2]);
+  const ref = args[2];
   const title = flag('--title');
   const body = flag('--body');
   state.pulls ??= [];
-  const pull = state.pulls.find((p) => p.number === number);
-  if (!pull) notFound(`Pull request not found: ${number}`);
+  const pull = state.pulls.find((p) => p.url === ref || String(p.number) === ref);
+  if (!pull) notFound(`Pull request not found: ${ref}`);
   if (title !== undefined) pull.title = title;
   if (body !== undefined) pull.body = body;
   save();

@@ -1,7 +1,15 @@
 // PR: mention resolution, delivery context block and PR opening.
 
 import { commitAll, git } from './git.js';
-import { getCommitIdentity, gh, ghJson, ghTry, listDir, readBaseFile } from './github.js';
+import {
+  getCommitIdentity,
+  gh,
+  ghJson,
+  ghTry,
+  isRateLimit,
+  listDir,
+  readBaseFile,
+} from './github.js';
 
 const BOT = /@[A-Za-z0-9][A-Za-z0-9-]*\[bot\]/g;
 
@@ -142,8 +150,20 @@ export function createPr(config, { title, body, branch, reviewers }) {
   if (config.pr.draft) createArgs.push('--draft');
   // `gh pr create` does not accept --json: it prints the PR URL to stdout.
   createArgs.push('-R', config.repo);
-  const url = gh(createArgs).trim();
+  let url;
+  let reviewersPending = false;
   try {
+    url = gh(createArgs).trim();
+  } catch (err) {
+    url = isRateLimit(err) && err.stdout?.trim();
+    if (!url) throw err;
+    reviewersPending = true;
+  }
+  try {
+    if (reviewersPending) {
+      const add = reviewers.flatMap((r) => ['--add-reviewer', r.mention]);
+      gh(['pr', 'edit', url, ...add, '-R', config.repo]);
+    }
     const created = ghJson(['pr', 'view', url, '-R', config.repo, '--json', 'number,url']);
     return { number: created.number, url: created.url };
   } catch (err) {

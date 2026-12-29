@@ -1,5 +1,5 @@
 // What the code of an execution can reach: no `gh` tokens, and no git hooks in the factory's own
-// commit and push.
+// git commands.
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -96,9 +96,16 @@ const common = resolve(git('rev-parse', '--git-common-dir'));
 const marker = resolve(common, 'hooks-ran').replaceAll('\\\\', '/');
 const script = (name, code) =>
   '#!/bin/sh\\necho ' + name + ' >> "' + marker + '"\\nexit ' + code + '\\n';
-// Only commit and push hooks: other git commands of the factory (\`worktree add\`, \`fetch\`) still
-// run theirs, so hooks they share (\`post-index-change\`, \`reference-transaction\`) are left out.
-const events = ['pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit', 'pre-push'];
+const events = [
+  'pre-commit',
+  'prepare-commit-msg',
+  'commit-msg',
+  'post-commit',
+  'pre-push',
+  'post-checkout',
+  'post-index-change',
+  'reference-transaction',
+];
 for (const dir of [resolve(common, 'hooks'), resolve(common, 'own-hooks')]) {
   mkdirSync(dir, { recursive: true });
   for (const name of events) {
@@ -124,7 +131,7 @@ function hooksRun(sb) {
   }
 }
 
-test('the factory commits and pushes without git hooks', (t) => {
+test('the factory runs worktree setup, commit and push without git hooks', (t) => {
   const sb = sandbox(t, {
     issues: ISSUES,
     files: { ...CLEAN_FILES, 'plant.mjs': PLANT },

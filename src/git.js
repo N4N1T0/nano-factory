@@ -7,15 +7,11 @@ import { join } from 'node:path';
 
 const GIT_ENV = { GIT_CONFIG_NOSYSTEM: '1' };
 
-// The subcommands that record and publish what an execution produced.
-const HOOKLESS = ['add', 'commit', 'push'];
-
 // Arguments and environment that run `git <args>` without any git hook, so that nothing planted
 // during an execution runs there. `--no-verify` would skip only some of them. `core.hooksPath`
 // covers the hook scripts, `core.fsmonitor` is a hook of its own setting, and config-based hooks
 // (git 2.54+) are only disabled one by one, by name; `--config-env` takes a name that holds `=`.
 export function withoutHooks(args, cwd) {
-  if (!HOOKLESS.includes(args[0])) return { args, env: {} };
   const found = spawnSync(
     'git',
     ['config', '-z', '--name-only', '--get-regexp', '^hook\\..*\\.(command|event)$'],

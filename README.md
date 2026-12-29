@@ -286,7 +286,7 @@ Use the issue templates for bugs, feature requests and tickets.
 ## Security and limitations
 
 > [!WARNING]
-> Only a `factory-ready` added by someone with write permission counts. Even so, **the issue text reaches the agent**.
+> Only a `factory-ready` added by someone with write permission counts (the triage and read roles do not). Even so, **the issue text reaches the agent**.
 
 - If the daemon dies, on start-up it moves orphaned issues to `factory-failed`. Retry with `factory <number> --force`.
 - One issue at a time. PR comments are not processed: after `factory-review`, iterate by hand.

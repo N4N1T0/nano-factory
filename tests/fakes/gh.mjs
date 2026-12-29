@@ -271,6 +271,7 @@ function api(path) {
   }
   if (rest[0] === 'labels') out(state.labels ?? []);
   if (rest[0] === 'contents') contents(rest.slice(1).join('/'));
+  if (rest[0] === 'collaborators' && rest[2] === 'permission') permissionLevel(rest[1]);
   if (rest[0] === 'collaborators' && rest[1]) {
     const login = rest[1];
     if ((state.collaborators ?? []).includes(login)) out('');
@@ -291,15 +292,37 @@ function api(path) {
     const issue = state.issues?.[n];
     if (!issue) notFound(`Could not resolve to an issue with the number of ${n}.`);
     const actor = issue.labeledBy ?? state.user?.login ?? 'tester';
-    const events = (issue.labels ?? []).map((l) => ({
-      event: 'labeled',
-      label: { name: l.name },
-      actor: { login: actor },
-      created_at: new Date().toISOString(),
-    }));
-    out(events);
+    // `events` is an explicit history, oldest first; without it, one labelling per current label.
+    const events =
+      issue.events ??
+      (issue.labels ?? []).map((l) => ({
+        event: 'labeled',
+        label: { name: l.name },
+        actor: { login: actor },
+        created_at: new Date().toISOString(),
+      }));
+    paginated(events);
   }
   fail(`fake gh: unsupported api: ${path}`);
+}
+
+// Like the real gh: a collaborator without a role in `roles` has write; anyone else reads
+// (public repo). `permission` is the legacy level: maintain maps to write, triage to read.
+function permissionLevel(login) {
+  const role =
+    state.roles?.[login] ?? ((state.collaborators ?? []).includes(login) ? 'write' : 'read');
+  const permission = { maintain: 'write', triage: 'read' }[role] ?? role;
+  out({ permission, role_name: role, user: { login } });
+}
+
+// One page unless --paginate; --slurp wraps all the pages in an outer array.
+function paginated(items) {
+  const size = Number(new URLSearchParams(args[1].split('?')[1]).get('per_page') ?? 30);
+  if (!args.includes('--paginate')) out(items.slice(0, size));
+  const pages = [];
+  for (let i = 0; i === 0 || i < items.length; i += size) pages.push(items.slice(i, i + size));
+  // Without --slurp each page is printed as its own JSON array.
+  out(args.includes('--slurp') ? pages : pages.map((p) => JSON.stringify(p)).join(''));
 }
 
 function contents(path) {

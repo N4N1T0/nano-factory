@@ -359,3 +359,68 @@ test('factory run --limit keeps watching while fewer executions than the limit h
     await exited;
   }
 });
+
+for (const role of ['triage', 'read']) {
+  test(`a factory-ready added by a collaborator with the ${role} role is rejected`, (t) => {
+    const issues = readyIssues(7, 8);
+    issues[7].labeledBy = 'helper';
+    const sb = sandbox(t, {
+      issues,
+      files: FILES,
+      config: LIMIT_CONFIG,
+      collaborators: ['tester', 'helper'],
+      roles: { helper: role },
+    });
+
+    const r = sb.run(['run', '--limit', '1']);
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual(labelsOf(sb, 7), []);
+    assert.match(sb.ghState().issues[7].comments[0].body, /does not have write permission/);
+    assert.deepEqual(labelsOf(sb, 8), ['factory-failed']);
+  });
+}
+
+for (const role of ['admin', 'maintain', 'write']) {
+  test(`a factory-ready added by a collaborator with the ${role} role runs`, (t) => {
+    const issues = readyIssues(7);
+    issues[7].labeledBy = 'helper';
+    const sb = sandbox(t, {
+      issues,
+      files: FILES,
+      config: LIMIT_CONFIG,
+      collaborators: ['tester', 'helper'],
+      roles: { helper: role },
+    });
+
+    const r = sb.run(['run', '--limit', '1']);
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual(labelsOf(sb, 7), ['factory-failed']);
+  });
+}
+
+// A history longer than one page of the events API (30 by default, 100 at most).
+function longHistory(first, last) {
+  const event = (kind, login, i) => ({
+    event: kind,
+    label: { name: 'factory-ready' },
+    actor: { login },
+    created_at: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(),
+  });
+  const filler = Array.from({ length: 120 }, (_, i) => event('unlabeled', 'tester', i + 1));
+  return [event('labeled', first, 0), ...filler, event('labeled', last, 121)];
+}
+
+test('the latest labelling is found past the first page of a long history', (t) => {
+  const issues = readyIssues(7, 8);
+  issues[7].events = longHistory('tester', 'stranger');
+  issues[8].events = longHistory('stranger', 'tester');
+  const sb = sandbox(t, { issues, files: FILES, config: LIMIT_CONFIG });
+
+  const r = sb.run(['run', '--limit', '1']);
+
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(labelsOf(sb, 7), []);
+  assert.deepEqual(labelsOf(sb, 8), ['factory-failed']);
+});

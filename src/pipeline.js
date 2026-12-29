@@ -10,6 +10,7 @@ import {
   openSync,
   readdirSync,
   renameSync,
+  rmSync,
   unlinkSync,
   writeFileSync,
   writeSync,
@@ -25,13 +26,25 @@ import {
 import { binCommand } from './bin.js';
 import { createWorktree, git, removeWorktree, snapshotTree } from './git.js';
 import { harness } from './harnesses/index.js';
-import { InterruptedError, throwIfStopping } from './interrupt.js';
+import { InterruptedError, sleep, throwIfStopping } from './interrupt.js';
 import { say } from './log.js';
 import { branchFor, prContext, resolveReviewers } from './pr.js';
 import { spawnStream } from './stream.js';
 import { appendUsage, NO_USAGE, usagePath } from './usage.js';
 
 const NO_DIFF = 'no diff available';
+const VERDICTS = ['pass', 'fail', 'needs_info'];
+
+// Re-attempts of a `read_only` step that broke without a verdict (handoff §2). Only those steps:
+// one that changes the worktree would be run again on a half edited tree.
+const MAX_REATTEMPTS = 2;
+const REATTEMPT_WAIT_MS = 30_000;
+
+// FACTORY_REATTEMPT_WAIT_MS shortens the wait, so that the tests do not sleep.
+function reattemptWaitMs() {
+  const ms = Number(process.env.FACTORY_REATTEMPT_WAIT_MS || REATTEMPT_WAIT_MS);
+  return ms >= 0 ? ms : REATTEMPT_WAIT_MS;
+}
 
 export class PipelineError extends Error {
   constructor(message, { log, keepWorktree = true } = {}) {
@@ -63,13 +76,23 @@ function listDir(dir) {
   }
 }
 
-// An agent may write its artifacts in the worktree, joining its cwd to the run directory's path
-// relative to the repo root (issue #133). Only when the verdict is missing from the run directory,
-// its files are moved there; an existing file is never overwritten.
+// Where an agent writes its artifacts if it joins its cwd to the run directory's path relative to
+// the repo root (issue #133).
+const strayDir = (worktree, execDir) => joinPath(worktree, relative(process.cwd(), execDir));
+
+// An attempt never reads the verdict of an earlier one.
+function removeVerdict({ worktree, execDir, step }) {
+  for (const dir of [execDir, strayDir(worktree, execDir)]) {
+    rmSync(joinPath(dir, `${step}.json`), { force: true });
+  }
+}
+
+// Only when the verdict is missing from the run directory, its files are moved there; an existing
+// file is never overwritten.
 function recoverArtifacts({ worktree, execDir, step, prefix, number }) {
   const json = `${step}.json`;
   if (existsSync(joinPath(execDir, json))) return;
-  const stray = joinPath(worktree, relative(process.cwd(), execDir));
+  const stray = strayDir(worktree, execDir);
   if (!existsSync(joinPath(stray, json))) return;
   const moved = [];
   for (const entry of readdirSync(stray, { withFileTypes: true })) {
@@ -250,7 +273,8 @@ export async function launchAgent({
     return { verdict: 'fail', log: `step "${step}" timed out`, timedOut: true };
   }
   if (r.code !== 0) {
-    return { verdict: 'fail', log: `the agent exited with code ${r.code}\n${r.stderr || ''}` };
+    const log = `the agent exited with code ${r.code}\n${r.stderr || ''}`;
+    return { verdict: 'fail', log, broken: true };
   }
   return null;
 }
@@ -288,11 +312,10 @@ async function runAgentStep(
     report,
     emit: (line) => say(number, `${prefix} ${line}`),
   });
-  if (failure) return failure;
-
-  recoverArtifacts({ worktree: wd, execDir, step: step.name, prefix, number });
+  if (failure && !failure.broken) return failure;
 
   if (step.read_only) {
+    // Also after a broken attempt: an edit ends in a fail, so no re-attempt takes it as given.
     // A failed snapshot fails the attempt instead of throwing, so it still gets its usage record.
     try {
       if (snapshotTree(wd) !== treeBefore) {
@@ -302,13 +325,21 @@ async function runAgentStep(
       return { verdict: 'fail', log: err.message };
     }
   }
+  if (failure) return failure;
+
+  recoverArtifacts({ worktree: wd, execDir, step: step.name, prefix, number });
 
   const verdict = readVerdict(execDir, step.name);
   if (verdict === null) {
     return {
       verdict: 'fail',
       log: `step "${step.name}" did not write "${step.name}.json" (run directory holds: ${listDir(execDir)})`,
+      broken: true,
     };
+  }
+  if (step.read_only && !VERDICTS.includes(verdict.verdict)) {
+    const reason = `invalid verdict "${oneLine(verdict.verdict)}"`;
+    return { verdict: 'fail', reason, broken: true };
   }
   if (step.scope && verdict.verdict === 'pass') {
     const scopeCheck = { step: step.name, from: step.scope, dir: wd, baselineTree, prefix, number };
@@ -380,6 +411,7 @@ export async function processIssue(config, issue, execDir) {
   const maxIterations = config.pipeline.max_iterations;
   let stepIndex = 0;
   let loopBacks = 0; // on_fail loop-backs counted per issue, not per step
+  let reattempts = 0; // of the current step; they are not loop-backs
   let stepsRun = 0;
   let costUsd = null; // stays null until some step reports a cost
   const stats = () => ({ steps: stepsRun, loopBacks, costUsd });
@@ -391,7 +423,9 @@ export async function processIssue(config, issue, execDir) {
     const prBlock = step.pr
       ? prContext(config, issue, resolveReviewers(config, { base: config.base }))
       : null;
-    writeContext(execDir, issue, step, config.base, prBlock);
+    // A re-attempt keeps the context: what the broken attempt left behind is not an input.
+    if (!reattempts) writeContext(execDir, issue, step, config.base, prBlock);
+    removeVerdict({ worktree: wtd, execDir, step: step.name });
 
     const prefix = `#${number} [${step.name}]`;
     say(number, `${prefix} start`);
@@ -443,6 +477,31 @@ export async function processIssue(config, issue, execDir) {
       ? ` (evidence: ${oneLine(result.evidence.join('; '))})`
       : '';
     say(number, `${prefix} ${result.verdict}${evidenceNote}${reason ? `: ${reason}` : ''}`);
+
+    if (result.broken && step.read_only) {
+      if (reattempts < MAX_REATTEMPTS) {
+        reattempts++;
+        const waitMs = reattemptWaitMs();
+        say(
+          number,
+          `${prefix} re-attempt ${reattempts}/${MAX_REATTEMPTS} in ${waitMs / 1000}s: ${reason}`,
+        );
+        await sleep(waitMs);
+        continue;
+      }
+      // The step broke, it did not reject the work: `on_fail` is not followed.
+      const why = `step "${step.name}" gave no verdict after ${MAX_REATTEMPTS + 1} attempts`;
+      return {
+        outcome: 'failed',
+        log: `${why}: ${result.log || reason}`,
+        worktreeDir: wtd,
+        execDir,
+        keepWorktree: true,
+        stats: stats(),
+        reason: `${why}: ${reason}`,
+      };
+    }
+    reattempts = 0;
 
     if (result.verdict === 'pass') {
       stepIndex++;

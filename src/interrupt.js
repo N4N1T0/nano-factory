@@ -26,6 +26,22 @@ export function registerKiller(kill) {
   return () => killers.delete(kill);
 }
 
+// A wait that a stop request cuts short.
+export function sleep(ms) {
+  throwIfStopping();
+  return new Promise((resolve, reject) => {
+    const unregister = registerKiller(() => {
+      clearTimeout(timer);
+      unregister();
+      reject(new InterruptedError());
+    });
+    const timer = setTimeout(() => {
+      unregister();
+      resolve();
+    }, ms);
+  });
+}
+
 // Marks the stop and kills every running child.
 export function requestStop() {
   stopping = true;

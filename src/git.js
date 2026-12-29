@@ -31,13 +31,19 @@ export function removeWorktree(dir, branch) {
   if (branch) git(['branch', '-D', branch]);
 }
 
-// Temporary index: also captures untracked files without touching the worktree's index.
+// Tree of the worktree as it is now, untracked files included. A temporary index leaves the
+// worktree's own untouched; it starts from HEAD so that tracked files matching .gitignore count.
+// Throws rather than return a partial tree: two of those compare as equal.
 export function snapshotTree(dir) {
   const tmp = mkdtempSync(join(tmpdir(), 'factory-index-'));
   try {
     const env = { GIT_INDEX_FILE: join(tmp, 'index') };
-    git(['add', '-A'], { cwd: dir, env });
-    return git(['write-tree'], { cwd: dir, env }).stdout.trim();
+    let r;
+    for (const args of [['read-tree', 'HEAD'], ['add', '-A'], ['write-tree']]) {
+      r = git(args, { cwd: dir, env });
+      if (r.code !== 0) throw new Error(`could not snapshot the worktree: ${r.stderr}`);
+    }
+    return r.stdout.trim();
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

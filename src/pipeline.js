@@ -271,8 +271,8 @@ async function runAgentStep(
     report,
   },
 ) {
-  // Captures the worktree state before the step to detect unauthorized edits.
-  const statusBefore = git(['status', '--porcelain'], { cwd: wd }).stdout;
+  // Trees, not `git status`: an edit to a file that was already modified leaves the listing as is.
+  const treeBefore = step.read_only ? snapshotTree(wd) : null;
 
   const prefix = `#${number} [${step.name}]`;
   const failure = await launchAgent({
@@ -293,12 +293,13 @@ async function runAgentStep(
   recoverArtifacts({ worktree: wd, execDir, step: step.name, prefix, number });
 
   if (step.read_only) {
-    const statusAfter = git(['status', '--porcelain'], { cwd: wd }).stdout;
-    if (statusAfter !== statusBefore) {
-      return {
-        verdict: 'fail',
-        log: `step "${step.name}" modified the worktree.`,
-      };
+    // A failed snapshot fails the attempt instead of throwing, so it still gets its usage record.
+    try {
+      if (snapshotTree(wd) !== treeBefore) {
+        return { verdict: 'fail', log: `step "${step.name}" modified the worktree.` };
+      }
+    } catch (err) {
+      return { verdict: 'fail', log: err.message };
     }
   }
 

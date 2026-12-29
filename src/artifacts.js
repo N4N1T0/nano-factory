@@ -10,6 +10,7 @@ const DIFF_FILE = 'diff.patch';
 
 // Writes the diff of the worktree (uncommitted and untracked files included) against `ref`.
 // Returns false if there is no diff to publish: it is empty or git could not produce it.
+// Throws if the worktree cannot be snapshotted.
 export function writeDiff(execDir, dir, ref) {
   const file = join(execDir, DIFF_FILE);
   // --output: git writes the file itself, so a large diff does not hit the spawn buffer.

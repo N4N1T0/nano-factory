@@ -147,6 +147,7 @@ function prepareRepo(dir, files) {
  * @param {string[]} opts.branches branches on the remote
  * @param {object[]} opts.labels existing labels ({ name, color, description })
  * @param {string[]} opts.collaborators repo collaborator logins
+ * @param {Record<string,string>} opts.roles role by login (admin, maintain, write, triage, read)
  * @param {string[]} opts.users logins that exist as users on GitHub
  * @param {Record<string,string>} opts.failOnce `gh` subcommands ("issue edit") that fail once with that stderr
  * @param {string} opts.nameWithOwner what the fake `gh repo view` reports (absent: it fails, like a clone without a GitHub remote)
@@ -164,6 +165,7 @@ export function sandbox(
     branches = ['main'],
     labels = [],
     collaborators,
+    roles,
     users,
     pulls = [],
     failOnce = {},
@@ -212,6 +214,7 @@ export function sandbox(
         pulls,
         files: { ...all },
         collaborators: collabs,
+        roles,
         users: users ?? collabs,
         failOnce,
         ...(nameWithOwner ? { nameWithOwner } : {}),

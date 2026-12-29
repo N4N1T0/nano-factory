@@ -127,28 +127,30 @@ export function listReady(config) {
   return listByLabel(config, config.labels.ready);
 }
 
-// Does whoever added the label `labelName` to the issue have write permission?
-// Looks for the last `labeled` event with that label and checks whether the actor
-// is a collaborator of the repo (implies at least read; accepted as "can mark ready").
-export function labelActorCanWrite(repo, number, labelName) {
-  const events = ghJson(['api', `repos/${repo}/issues/${number}/events`]);
-  if (!Array.isArray(events)) return false;
+// Does the user have write permission on the repo? `permission` is GitHub's legacy level:
+// maintain reads as `write`, triage as `read`. A 404 (no such user) is no permission.
+export function canWrite(repo, login) {
+  const r = ghTry(['api', `repos/${repo}/collaborators/${login}/permission`]);
+  return r.ok && ['admin', 'write'].includes(r.data.permission);
+}
 
-  const labeled = events
+// Does whoever added the label `labelName` to the issue have write permission?
+// Looks for the last `labeled` event with that label, across every page of events.
+export function labelActorCanWrite(repo, number, labelName) {
+  const pages = ghJson([
+    'api',
+    `repos/${repo}/issues/${number}/events?per_page=100`,
+    '--paginate',
+    '--slurp',
+  ]);
+
+  const labeled = pages
+    .flat()
     .filter((e) => e.event === 'labeled' && e.label?.name === labelName)
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-  if (labeled.length === 0) return false;
 
-  const actor = labeled[0].actor?.login;
-  if (!actor) return false;
-
-  try {
-    gh(['api', `repos/${repo}/collaborators/${actor}`]);
-    return true;
-  } catch (err) {
-    if (err instanceof GhError && /404/.test(err.stderr)) return false;
-    throw err;
-  }
+  const actor = labeled[0]?.actor?.login;
+  return Boolean(actor) && canWrite(repo, actor);
 }
 
 // Removes and adds labels on an issue in a single call. gh tolerates removing labels the issue does not have.

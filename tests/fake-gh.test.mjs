@@ -123,3 +123,36 @@ test('a subcommand outside the snapshot fails, even if it has no flags', () => {
   assert.equal(r.code, 1);
   assert.match(r.stderr, /subcommand outside the contract/);
 });
+
+test('collaborators/{login}/permission maps roles to the legacy levels of GitHub', () => {
+  const estado = {
+    collaborators: ['ann', 'mia', 'tri', 'wen'],
+    roles: { ann: 'admin', mia: 'maintain', tri: 'triage' },
+  };
+  const level = (login) => {
+    const r = fakeGh(estado, ['api', `repos/acme/widgets/collaborators/${login}/permission`]);
+    assert.equal(r.code, 0, r.stderr);
+    return JSON.parse(r.stdout).permission;
+  };
+  // A collaborator without a declared role has write; anyone else reads a public repo.
+  assert.deepEqual(['ann', 'mia', 'tri', 'wen', 'who'].map(level), [
+    'admin',
+    'write',
+    'read',
+    'write',
+    'read',
+  ]);
+});
+
+test('api returns one page of events unless --paginate is given', () => {
+  const events = Array.from({ length: 45 }, (_, i) => ({ event: 'closed', id: i }));
+  const issues = { 7: { title: 'T', events } };
+  const path = 'repos/acme/widgets/issues/7/events';
+  const first = fakeGh({ issues }, ['api', path]);
+  const all = fakeGh({ issues }, ['api', path, '--paginate', '--slurp']);
+  assert.equal(JSON.parse(first.stdout).length, 30);
+  assert.deepEqual(
+    JSON.parse(all.stdout).map((page) => page.length),
+    [30, 15],
+  );
+});
